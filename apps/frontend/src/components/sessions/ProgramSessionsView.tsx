@@ -96,7 +96,8 @@ export const ProgramSessionsView: React.FC<ProgramSessionsViewProps> = ({
   const [sessionPageSize, setSessionPageSize] = useState(10);
   const debouncedSessionSearch = useDebouncedValue(searchQuery.trim(), 300);
   const sessionTrackId = selectedTrackFilter !== 'all' ? selectedTrackFilter : '';
-  const [sessionSort, setSessionSort] = useUrlState<SessionSort>('sort', 'oldest');
+  // The next session is what mentors and admins look for, so upcoming ones come first unless they pick another order
+  const [sessionSort, setSessionSort] = useUrlState<SessionSort>('sort', 'upcoming');
   useEffect(() => {
     setSessionPage(1);
   }, [programId, debouncedSessionSearch, sessionTrackId, sessionPageSize, sessionSort]);
@@ -759,9 +760,9 @@ export const ProgramSessionsView: React.FC<ProgramSessionsViewProps> = ({
                   className="filter-select"
                   aria-label="Sort sessions"
                 >
+                  <option value="upcoming">Upcoming first</option>
                   <option value="oldest">Oldest first</option>
                   <option value="newest">Newest first</option>
-                  <option value="upcoming">Upcoming first</option>
                 </select>
                 {tracks.length > 0 && (
                   <select
