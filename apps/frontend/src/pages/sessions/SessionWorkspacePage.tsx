@@ -60,6 +60,8 @@ import { useSessionWorkspaceSocket, WorkspaceInitState, YjsTag } from '@/hooks/u
 import type { LogItem } from '@/components/sessions/codeRunners';
 import type { AttendanceStatus } from '@/services/types';
 import { dashboardHome } from '@/utils/dashboardHome';
+import { analyticsService } from '@/services/analyticsService';
+import { trackEvent } from '@/lib/analytics';
 
 const DEFAULT_SCRATCHPAD = `# Session Scratchpad & Key Takeaways\n\n- Topic: Microservices Architecture & Live Demos\n- Agenda:\n  1. Review distributed transactions & idempotency\n  2. Live coding session (Java backend & HTML/CSS/JS frontend)\n  3. Q&A and assignment brief\n\n### Important Links:\n- Class repo: https://github.com/kulkultech/fellowship-cohort\n- API Documentation: https://docs.fellowhire.org/api`;
 
@@ -371,6 +373,29 @@ export const SessionWorkspacePage: React.FC = () => {
     queryFn: () => sessionService.getSessionDirect(sessionId!),
     enabled: Boolean(sessionId),
   });
+
+  // Program analytics: opening the workspace counts once per visit
+  const joinRecordedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!session?.id || joinRecordedFor.current === session.id) return;
+    joinRecordedFor.current = session.id;
+    void analyticsService.recordWorkspaceActivity(session.id, { kind: 'join' });
+    trackEvent('workspace_opened', { session_id: session.id, program_id: session.program_id, role: user?.role });
+  }, [session?.id]);
+
+  // Which kinds of files people open (code, notes, whiteboard)
+  const hasFiles = files.length > 0;
+  useEffect(() => {
+    if (!session?.id || !hasFiles) return;
+    const file = files.find((f) => f.id === activeWorkspaceTab);
+    if (!file) return;
+    const kind = fileKind(file.name);
+    trackEvent('workspace_file_opened', {
+      session_id: session.id,
+      kind: kind.kind,
+      language: kind.kind === 'code' ? kind.language : undefined,
+    });
+  }, [activeWorkspaceTab, session?.id, hasFiles]);
 
   // Feedback opens only after a mentor ends the session
   const isSessionEnded = Boolean(session?.ended_at);
@@ -755,6 +780,9 @@ export const SessionWorkspacePage: React.FC = () => {
               readOnly={filesReadOnly}
               onCodeRun={(lang, logs) => {
                 sendCodeRun(lang, logs);
+                const ok = !logs.some((l) => l.type === 'error');
+                void analyticsService.recordWorkspaceActivity(session.id, { kind: 'code_run', language: lang, ok });
+                trackEvent('workspace_code_run', { session_id: session.id, language: lang, ok });
               }}
               remoteCodeRun={remoteCodeRun}
             />

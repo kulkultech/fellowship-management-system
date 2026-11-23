@@ -39,6 +39,7 @@ import { ProgramImageAdjustModal } from '@/components/admin/ProgramImageAdjustMo
 import { TeamManagementView } from '@/components/admin/TeamManagementView';
 import { ProgramEmailTemplatesView } from '@/components/admin/ProgramEmailTemplatesView';
 import { ProgramSessionsView } from '@/components/sessions/ProgramSessionsView';
+import { ProgramAnalyticsView } from '@/components/analytics/ProgramAnalyticsView';
 import { ProgramGitHubActivityView } from '@/components/github/ProgramGitHubActivityView';
 import { exportCandidatesToExcel } from '@/utils/candidateExcelExporter';
 import { credentialService } from '@/services/credentialService';
@@ -167,6 +168,7 @@ import {
   Edit3,
   UserPlus,
   Send,
+  BarChart3,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { closeOnBackdropClick } from '@/utils/backdropClose';
@@ -214,7 +216,7 @@ const DEFAULT_STAGES: ApplicationStageItem[] = [
 ];
 
 export interface DashboardPageProps {
-  defaultView?: 'programs' | 'pipeline' | 'stages' | 'questions' | 'track_editor' | 'ai_rubric' | 'create_program' | 'form_builder' | 'team' | 'email_templates' | 'sessions' | 'github';
+  defaultView?: 'programs' | 'pipeline' | 'stages' | 'questions' | 'track_editor' | 'ai_rubric' | 'create_program' | 'form_builder' | 'team' | 'email_templates' | 'sessions' | 'github' | 'analytics';
 }
 
 type DashboardView = NonNullable<DashboardPageProps['defaultView']>;
@@ -416,7 +418,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultView }) => 
   const orgSlug = orgProfile?.slug || user?.organization?.slug || '';
 
   // Load All Programs for Company
-  const { data: allPrograms = [] } = useQuery({
+  const { data: allPrograms = [], isFetched: programsLoaded } = useQuery({
     queryKey: ['admin-all-programs', impersonatedOrgId],
     queryFn: () => adminService.listPrograms(impersonatedOrgId),
   });
@@ -432,6 +434,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultView }) => 
   }, [currentView, rubricTargetProgram, allPrograms, activeProgramSlug, params.programSlug, searchParams]);
 
   useEffect(() => {
+    // Wait for the list: while it loads it is empty, and clearing ?program= then would lose the
+    // program a reload or shared link asked for
+    if (!programsLoaded) return;
     if (allPrograms.length > 0) {
       if (!activeProgramSlug || !allPrograms.some((p) => p.slug === activeProgramSlug)) {
         setActiveProgramSlug(allPrograms[0].slug, { replace: true });
@@ -439,7 +444,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultView }) => 
     } else {
       setActiveProgramSlug('', { replace: true });
     }
-  }, [allPrograms, activeProgramSlug]);
+  }, [programsLoaded, allPrograms, activeProgramSlug]);
 
   // Load Active Program Details
   const { data: programData } = useQuery({
@@ -2105,6 +2110,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultView }) => 
       ? `sessions-${activeProgramSlug}`
       : currentView === 'github'
       ? `github-${activeProgramSlug}`
+      : currentView === 'analytics'
+      ? `analytics-${activeProgramSlug}`
       : selectedTrackFilter
       ? `track-${selectedTrackFilter}`
       : `all-candidates-${activeProgramSlug}`;
@@ -2217,6 +2224,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultView }) => 
                   setCurrentView('github');
                 },
               },
+              {
+                id: `analytics-${p.slug}`,
+                label: 'Analytics',
+                icon: BarChart3,
+                onClick: () => {
+                  setActiveProgramSlug(p.slug);
+                  setCurrentView('analytics');
+                },
+              },
             ],
           };
         }),
@@ -2298,6 +2314,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultView }) => 
           ? `${program?.name || 'Program'} - Sessions & Attendance`
           : currentView === 'github'
           ? `${program?.name || 'Program'} - GitHub Activity`
+          : currentView === 'analytics'
+          ? `${program?.name || 'Program'} - Analytics`
           : program?.name || 'Candidate Pipeline'
       }
       companyName={orgProfile?.name || user?.organization?.name || 'Acme Academy'}
@@ -4581,6 +4599,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultView }) => 
                 <p className="text-xs text-slate-500 mt-1">
                   Please select a fellowship cohort to track its GitHub repositories and fellow contributions.
                 </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================================= */}
+        {/* VIEW 13: PROGRAM ANALYTICS, SECTION BY SECTION */}
+        {/* ================================================================================= */}
+        {currentView === 'analytics' && (
+          <div className="animate-in fade-in duration-200">
+            {program ? (
+              <ProgramAnalyticsView programId={program.id} />
+            ) : (
+              <div className="content-card p-12 text-center">
+                <BarChart3 className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <h3 className="card-title">No Program Selected</h3>
+                <p className="text-xs text-slate-500 mt-1">Select a program to see its analytics.</p>
               </div>
             )}
           </div>

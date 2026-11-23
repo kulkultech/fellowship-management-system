@@ -58,36 +58,7 @@ func NewGitHubHandler(
 
 // authorizeProgram allows superadmins, org admins/reviewers of the program's organization, and assigned mentors.
 func (h *GitHubHandler) authorizeProgram(w http.ResponseWriter, r *http.Request) (*model.Program, bool) {
-	programID, err := uuid.Parse(chi.URLParam(r, "programId"))
-	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "invalid program id")
-		return nil, false
-	}
-	claims, ok := middleware.GetUser(r.Context())
-	if !ok || claims == nil {
-		httpx.Error(w, http.StatusUnauthorized, "unauthorized")
-		return nil, false
-	}
-	program, err := h.programRepo.GetByID(r.Context(), programID)
-	if err != nil || program == nil {
-		httpx.Error(w, http.StatusNotFound, "program not found")
-		return nil, false
-	}
-
-	switch claims.Role {
-	case model.RoleSuperadmin:
-		return program, true
-	case model.RoleOrgAdmin, model.RoleReviewer:
-		if claims.OrganizationID != nil && *claims.OrganizationID == program.OrganizationID {
-			return program, true
-		}
-	case model.RoleMentor:
-		if isMentor, err := h.mentorRepo.IsMentorOfProgram(r.Context(), claims.UserID, programID); err == nil && isMentor {
-			return program, true
-		}
-	}
-	httpx.Error(w, http.StatusForbidden, "you do not have access to this program")
-	return nil, false
+	return authorizeProgramStaff(w, r, h.programRepo, h.mentorRepo)
 }
 
 // ListRepos handles GET /api/v1/programs/{programId}/github/repos

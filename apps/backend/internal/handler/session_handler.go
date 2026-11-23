@@ -39,6 +39,7 @@ type SessionHandler struct {
 	frontendURL     string
 	wsHub           *sessionws.Hub
 	feedbackRepo    *repository.SessionFeedbackRepository
+	activityRepo    *repository.AnalyticsRepository
 }
 
 func NewSessionHandler(

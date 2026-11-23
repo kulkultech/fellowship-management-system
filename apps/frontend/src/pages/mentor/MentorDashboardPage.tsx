@@ -24,6 +24,7 @@ import {
   Calendar,
   ShieldCheck,
   Code2,
+  BarChart3,
 } from 'lucide-react';
 import { ProgramSessionsView } from '@/components/sessions/ProgramSessionsView';
 import { ProgramAssignmentsView } from '@/components/assignments/ProgramAssignmentsView';
@@ -33,6 +34,7 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useUrlState } from '@/hooks/useUrlState';
 import { workspaceLink } from '@/utils/shareLinks';
 import { ProgramGitHubActivityView } from '@/components/github/ProgramGitHubActivityView';
+import { ProgramAnalyticsView } from '@/components/analytics/ProgramAnalyticsView';
 import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 // Every menu uses the same card shape as the shared sessions, assignments, and GitHub views
@@ -221,6 +223,12 @@ export const MentorDashboardPage: React.FC = () => {
       label: 'GitHub Activity',
       icon: Github,
       onClick: () => setActiveNavId('github'),
+    },
+    {
+      id: 'analytics',
+      label: 'Analytics',
+      icon: BarChart3,
+      onClick: () => setActiveNavId('analytics'),
     },
     ...(user?.role === 'superadmin'
       ? [{ id: 'superadmin', label: 'Superadmin Dashboard', icon: ShieldCheck, onClick: () => navigate('/superadmin/dashboard') }]
@@ -896,6 +904,38 @@ export const MentorDashboardPage: React.FC = () => {
             ) : (
               <div className={`${cardShell} text-center space-y-3`}>
                 <p className="text-xs text-slate-500 font-bold">No active program found to track GitHub activity for.</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* 8. PROGRAM ANALYTICS */}
+        {/* ========================================================================= */}
+        {activeNavId === 'analytics' && (
+          <div className="space-y-6">
+            {programs.length > 1 && (
+              <div className="content-card py-4 flex items-center justify-between gap-4">
+                <span className="text-xs font-bold text-slate-700">Active Program:</span>
+                <select
+                  value={activeProgramId}
+                  onChange={(e) => setSelectedProgramId(e.target.value)}
+                  className="filter-select"
+                >
+                  {programs.map((p) => (
+                    <option key={p.program_id} value={p.program_id}>
+                      {p.program_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {activeProgramId ? (
+              <ProgramAnalyticsView programId={activeProgramId} />
+            ) : (
+              <div className={`${cardShell} text-center space-y-3`}>
+                <p className="text-xs text-slate-500 font-bold">No active program to show analytics for.</p>
               </div>
             )}
           </div>

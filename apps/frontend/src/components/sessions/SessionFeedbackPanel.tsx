@@ -10,6 +10,7 @@ import type {
   SessionFeedbackFellowRow,
   SessionFeedbackItem,
 } from '@/services/types';
+import { trackEvent } from '@/lib/analytics';
 
 const feedbackQueryKey = (sessionId: string) => ['session-feedback', sessionId];
 
@@ -163,11 +164,17 @@ const SummaryView: React.FC<{ form: FeedbackForm; summary?: FeedbackSummary; of?
   );
 };
 
-const useSave = (sessionId: string, fn: (answers: FeedbackAnswers) => Promise<unknown>, done?: () => void) => {
+const useSave = (
+  sessionId: string,
+  direction: 'to_fellow' | 'to_mentor' | 'to_organizer',
+  fn: (answers: FeedbackAnswers) => Promise<unknown>,
+  done?: () => void
+) => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: fn,
     onSuccess: () => {
+      trackEvent('session_feedback_submitted', { session_id: sessionId, direction });
       toast.success('Feedback sent. Thank you!');
       queryClient.invalidateQueries({ queryKey: feedbackQueryKey(sessionId) });
       done?.();
@@ -196,7 +203,7 @@ const FellowRow: React.FC<{ sessionId: string; form: FeedbackForm; row: SessionF
   open,
 }) => {
   const [editing, setEditing] = useState(false);
-  const save = useSave(sessionId, (a) => sessionService.saveFeedbackToFellow(sessionId, row.applicant_id, a), () => setEditing(false));
+  const save = useSave(sessionId, 'to_fellow', (a) => sessionService.saveFeedbackToFellow(sessionId, row.applicant_id, a), () => setEditing(false));
   return (
     <div className="panel space-y-3">
       <div className="flex items-start justify-between gap-3">
@@ -247,8 +254,8 @@ const TabBar = <K extends string>({ tabs, active, onChange }: { tabs: { key: K; 
 
 const FellowView: React.FC<{ sessionId: string; data: SessionFeedback }> = ({ sessionId, data }) => {
   const [tab, setTab] = useState<'about' | 'mentor' | 'organizers'>('about');
-  const saveMentor = useSave(sessionId, (a) => sessionService.saveFeedbackToMentor(sessionId, a));
-  const saveOrganizer = useSave(sessionId, (a) => sessionService.saveFeedbackToOrganizer(sessionId, a));
+  const saveMentor = useSave(sessionId, 'to_mentor', (a) => sessionService.saveFeedbackToMentor(sessionId, a));
+  const saveOrganizer = useSave(sessionId, 'to_organizer', (a) => sessionService.saveFeedbackToOrganizer(sessionId, a));
   const tabs: { key: typeof tab; label: string }[] = [
     { key: 'about', label: 'About you' },
     { key: 'mentor', label: 'For the mentor' },
@@ -294,7 +301,7 @@ const FellowView: React.FC<{ sessionId: string; data: SessionFeedback }> = ({ se
 const StaffView: React.FC<{ sessionId: string; data: SessionFeedback }> = ({ sessionId, data }) => {
   const isMentor = data.viewer === 'mentor';
   const [tab, setTab] = useState<'mentor' | 'fellows' | 'organizers'>('mentor');
-  const saveOrganizer = useSave(sessionId, (a) => sessionService.saveFeedbackToOrganizer(sessionId, a));
+  const saveOrganizer = useSave(sessionId, 'to_organizer', (a) => sessionService.saveFeedbackToOrganizer(sessionId, a));
   const fellows = data.fellows || [];
   const given = fellows.filter((f) => f.feedback).length;
   const tabs: { key: typeof tab; label: string }[] = [

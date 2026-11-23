@@ -49,6 +49,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { ROOM_SECTIONS, loginPathFor, workspaceLink, type RoomSection } from '@/utils/shareLinks';
 import { dashboardHome } from '@/utils/dashboardHome';
 import { closeOnBackdropClick } from '@/utils/backdropClose';
+import { trackEvent } from '@/lib/analytics';
 
 export const ProgramRoomPage: React.FC = () => {
   const { orgSlug = '', programSlug = '' } = useParams<{ orgSlug: string; programSlug: string }>();
@@ -148,6 +149,7 @@ export const ProgramRoomPage: React.FC = () => {
       });
     },
     onSuccess: (data) => {
+      trackEvent('session_checked_in', { program_id: program?.id });
       toast.success(data?.message || 'Attendance proof submitted! Awaiting mentor validation.');
       queryClient.invalidateQueries({ queryKey: ['candidate-program-sessions', program?.id] });
     },

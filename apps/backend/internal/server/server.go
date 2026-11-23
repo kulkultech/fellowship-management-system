@@ -101,7 +101,10 @@ func New(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handl
 		}
 	}
 	wsHub := sessionws.NewHub(sessionRepo, logger, wsOpts)
-	sessionHandler := handler.NewSessionHandler(sessionRepo, programRepo, applicantRepo, mentorRepo, userRepo, calendarSvc, emailSvc, cfg.SES.FrontendURL, authSvc, wsHub, repository.NewSessionFeedbackRepository(pool))
+	analyticsRepo := repository.NewAnalyticsRepository(pool)
+	sessionHandler := handler.NewSessionHandler(sessionRepo, programRepo, applicantRepo, mentorRepo, userRepo, calendarSvc, emailSvc, cfg.SES.FrontendURL, authSvc, wsHub, repository.NewSessionFeedbackRepository(pool)).
+		WithActivity(analyticsRepo)
+	analyticsHandler := handler.NewAnalyticsHandler(analyticsRepo, programRepo, mentorRepo, sessionRepo)
 	assignmentRepo := repository.NewAssignmentRepository(pool, applicantRepo, userRepo)
 	assignmentHandler := handler.NewAssignmentHandler(assignmentRepo, programRepo, applicantRepo, mentorRepo, userRepo).
 		WithEmail(emailSvc, orgRepo, cfg.SES.FrontendURL)
@@ -360,6 +363,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handl
 			protected.Put("/sessions/{sessionId}/feedback/mentor", sessionHandler.SaveFeedbackToMentor)
 			protected.Put("/sessions/{sessionId}/feedback/organizer", sessionHandler.SaveFeedbackToOrganizer)
 			protected.Put("/sessions/{sessionId}/feedback/fellows/{applicantId}", sessionHandler.SaveFeedbackToFellow)
+			protected.Post("/sessions/{sessionId}/activity", sessionHandler.RecordWorkspaceActivity)
 			protected.Get("/holidays", sessionHandler.GetHolidays)
 			// Running workspace code files (Piston code runner)
 			protected.Get("/code/languages", codeHandler.Languages)
@@ -391,6 +395,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handl
 				fg.Put("/{groupId}", fellowGroupHandler.UpdateGroup)
 				fg.Delete("/{groupId}", fellowGroupHandler.DeleteGroup)
 			})
+
+			// Program analytics: every section's numbers for admins and mentors
+			protected.Get("/programs/{programId}/analytics", analyticsHandler.GetProgramAnalytics)
 
 			// Program GitHub Contribution Tracking
 			protected.Route("/programs/{programId}/github", func(g chi.Router) {

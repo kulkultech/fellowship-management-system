@@ -22,6 +22,7 @@ import { Footer } from '@/components/Footer';
 import { AssessmentAccessGuard } from '@/components/AssessmentAccessGuard';
 import { useAuthStore } from '@/hooks/useAuthStore';
 import toast from 'react-hot-toast';
+import { trackEvent } from '@/lib/analytics';
 
 export const TestPage: React.FC = () => {
   const { testToken } = useParams<{ testToken: string }>();
@@ -96,6 +97,7 @@ export const TestPage: React.FC = () => {
 
       setSecondsRemaining(Math.max(0, Math.ceil((target - Date.now()) / 1000)));
       setTestStage('testing');
+      trackEvent('mcq_test_started', { duration_minutes: data.duration_minutes });
       toast.success('Assessment started! Good luck.');
     },
     onError: (err: any) => {
@@ -115,6 +117,7 @@ export const TestPage: React.FC = () => {
         // ignore
       }
       setSubmitResult(data);
+      trackEvent('mcq_test_submitted', { score: data.total_score, passed: data.passed });
       toast.success('Assessment submitted successfully!');
       setIsSubmitted(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });

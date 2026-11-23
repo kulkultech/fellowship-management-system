@@ -38,6 +38,7 @@ import type { EvaluationSummary } from '@/services/types';
 import toast from 'react-hot-toast';
 import { normalizeTechVocabulary } from '@/utils/techVocabulary';
 import { patchWebmDuration } from '@/utils/patchWebmDuration';
+import { trackEvent } from '@/lib/analytics';
 
 export interface ChatMessageItem {
   id: string;
@@ -1926,6 +1927,10 @@ export const InterviewPage: React.FC = () => {
       stopSpeechRecognition();
       setUiStage('completed');
       uiStageRef.current = 'completed';
+      trackEvent('ai_interview_completed', {
+        questions: questions.length,
+        recording_saved: Boolean(data.saveRes?.recording_url),
+      });
       queryClient.invalidateQueries({ queryKey: ['ai-interview-session', inviteToken] });
       if (data.saveRes?.recording_url) {
         toast.success('Interview video saved and evaluated by admissions AI!');
@@ -2105,6 +2110,10 @@ export const InterviewPage: React.FC = () => {
         currentFollowUps,
         session?.applicant_name,
       );
+      trackEvent('ai_interview_answer_submitted', {
+        question_index: currentQIndexRef.current,
+        follow_up: currentFollowUps > 0,
+      });
 
       // STRICT CAP: A maximum of 2 follow-ups per main question is allowed!
       if (res.is_follow_up && currentFollowUps < 2) {
@@ -2486,6 +2495,7 @@ export const InterviewPage: React.FC = () => {
     }
 
     // 2. Set Chamber state
+    trackEvent('ai_interview_started', { questions: questions.length });
     setUiStage('interview');
     uiStageRef.current = 'interview';
     setCurrentQIndex(0);

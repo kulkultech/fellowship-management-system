@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { CountdownTimer } from '@/components/CountdownTimer';
+import { trackEvent } from '@/lib/analytics';
 
 const IT_MAJORS = [
   'Computer Science / Informatics (Ilmu Komputer / Teknik Informatika)',
@@ -467,6 +468,7 @@ export const ApplyPage: React.FC = () => {
         durationMinutes,
       });
       setIsSubmitted(true);
+      trackEvent('application_submitted', { program_slug: programSlug, next_step: res.next_step });
       toast.success('Application profile submitted successfully!');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },

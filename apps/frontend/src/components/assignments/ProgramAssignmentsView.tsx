@@ -39,6 +39,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { usePaging } from '@/hooks/usePaging';
 import { closeOnBackdropClick } from '@/utils/backdropClose';
+import { trackEvent } from '@/lib/analytics';
 
 interface ProgramAssignmentsViewProps {
   programId: string;
@@ -1107,7 +1108,13 @@ const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
   const mutation = useMutation({
     mutationFn: (payload: { file_url?: string; file_name?: string; file_size?: number; github_url?: string; notes?: string }) =>
       assignmentService.submitAssignment(programId, assignment.id, payload),
-    onSuccess: (data) => {
+    onSuccess: (data, payload) => {
+      trackEvent('assignment_submitted', {
+        program_id: programId,
+        assignment_id: assignment.id,
+        with_file: Boolean(payload.file_url),
+        with_github: Boolean(payload.github_url),
+      });
       toast.success(data.message || 'Assignment submitted successfully!');
       onSuccess();
     },
