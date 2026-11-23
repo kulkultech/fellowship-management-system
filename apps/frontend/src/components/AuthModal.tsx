@@ -92,12 +92,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Header */}
         <div className="section-header">
           <div>
-            <div className="flex items-center gap-2 mb-3">
-              <img src="/kulkul-logo.svg" alt="Logo" className="h-5 w-auto object-contain" />
-              <span className="text-2xs font-bold uppercase tracking-wider text-kulkul-orange">
-                FellowHire
-              </span>
-            </div>
+            <img src="/fellowhire-logo.svg" alt="FellowHire" className="h-5 w-auto mb-3" />
             <h2 className="section-title">
               Welcome to the Platform
             </h2>

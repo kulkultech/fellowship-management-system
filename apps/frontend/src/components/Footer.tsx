@@ -7,13 +7,20 @@ export const Footer: React.FC = () => {
       <div className="w-full px-4 sm:px-8 lg:px-12 flex flex-col sm:flex-row items-center justify-between gap-6">
         {/* Brand & Copyright */}
         <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-4 text-center sm:text-left">
-          <Link to="/" className="flex items-center gap-2">
-            <img src="/kulkul-logo.svg" alt="FellowHire" className="h-7 sm:h-8 w-auto object-contain" />
-            <span className="font-extrabold text-slate-900 text-base">FellowHire</span>
-          </Link>
+          {/* FellowHire is the brand; Kulkul appears small beside it, as its maker */}
+          <div className="flex items-center gap-3">
+            <Link to="/" className="flex items-center">
+              <img src="/fellowhire-logo.svg" alt="FellowHire" className="h-6 w-auto" />
+            </Link>
+            <span className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+              by
+              {/* The Kulkul file has wide built-in padding, so it needs more height to read at text size */}
+              <img src="/kulkul-logo.svg" alt="Kulkul" className="h-8 -my-2 w-auto object-contain" />
+            </span>
+          </div>
           <span className="hidden sm:inline-block text-slate-300">|</span>
           <p className="text-xs text-slate-500 font-medium">
-            &copy; {new Date().getFullYear()} FellowHire by Kulkul Tech &middot; All rights reserved.
+            &copy; {new Date().getFullYear()} Kulkul Tech &middot; All rights reserved.
           </p>
         </div>
 

@@ -294,7 +294,7 @@ export const TestPage: React.FC = () => {
       <div className="min-h-screen bg-slate-50 flex flex-col justify-between selection:bg-kulkul-orange/20 selection:text-kulkul-purple">
         <header className="bg-white border-b border-slate-200">
           <div className="w-full px-4 sm:px-8 lg:px-12 h-20 flex items-center justify-between">
-            <img src="/kulkul-logo.svg" alt="Kulkul" className="h-10 w-auto object-contain" />
+            <img src="/fellowhire-logo.svg" alt="FellowHire" className="h-6 sm:h-7 w-auto" />
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               {testSession.track_name || testSession.program_name}
             </span>
@@ -484,7 +484,7 @@ export const TestPage: React.FC = () => {
           <header className="bg-white border-b border-slate-200/80 sticky top-0 z-20 shadow-2xs">
             <div className="w-full px-4 sm:px-8 lg:px-12 h-20 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <img src="/kulkul-logo.svg" alt="Kulkul" className="h-10 w-auto object-contain" />
+                <img src="/fellowhire-logo.svg" alt="FellowHire" className="h-6 sm:h-7 w-auto" />
                 <div className="hidden sm:flex flex-col">
                   <span className="font-extrabold text-kulkul-purple text-sm leading-tight">{testSession.program_name}</span>
                   <span className="text-2xs text-slate-500 font-medium">Candidate Assessment Briefing</span>
@@ -668,7 +668,7 @@ export const TestPage: React.FC = () => {
             <div className="w-full px-4 sm:px-8 lg:px-12">
               <div className="flex items-center justify-between h-20 sm:h-24">
                 <div className="flex items-center gap-4">
-                  <img src="/kulkul-logo.svg" alt="Kulkul" className="h-10 sm:h-12 w-auto object-contain" />
+                  <img src="/fellowhire-logo.svg" alt="FellowHire" className="h-6 sm:h-7 w-auto" />
                   <div className="hidden sm:flex flex-col">
                     <span className="font-extrabold text-kulkul-purple text-sm">{testSession.program_name}</span>
                     <div className="text-2xs text-slate-500 font-medium">Timed Logic Assessment &middot; 1 Attempt Only</div>

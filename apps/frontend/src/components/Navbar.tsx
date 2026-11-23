@@ -61,10 +61,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }
               className="flex items-center gap-3 group"
             >
-              <img src="/kulkul-logo.svg" alt="FellowHire" className="h-9 sm:h-11 w-auto object-contain transition group-hover:opacity-90" />
-              <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 group-hover:text-kulkul-purple transition leading-none">
-                FellowHire
-              </span>
+              <img src="/fellowhire-logo.svg" alt="FellowHire" className="h-7 sm:h-8 w-auto transition group-hover:opacity-80" />
             </Link>
           </div>
 

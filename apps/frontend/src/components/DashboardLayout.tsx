@@ -193,9 +193,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 
             <Link to="/" className="flex items-center gap-3 group shrink-0">
               <img
-                src="/kulkul-logo.svg"
-                alt="KulKul"
-                className="h-10 sm:h-12 w-auto object-contain transition group-hover:opacity-90"
+                src="/fellowhire-logo.svg"
+                alt="FellowHire"
+                className="h-6 sm:h-7 w-auto transition group-hover:opacity-80"
               />
             </Link>
           </div>
