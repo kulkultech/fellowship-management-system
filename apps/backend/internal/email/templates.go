@@ -211,7 +211,7 @@ const baseHTMLTemplate = `<!DOCTYPE html>
     <div class="container">
       <div class="card">
         <div class="header">
-          <a href="{{.FrontendURL}}"><img src="{{.FrontendURL}}/email/kulkul-logo.png" alt="Kulkul" height="28"></a>
+          <a href="{{.FrontendURL}}"><img src="{{.FrontendURL}}/email/fellowhire-logo.png" alt="FellowHire" width="175" height="28"></a>
         </div>
         <div class="content">
           {{.BodyHTML}}
