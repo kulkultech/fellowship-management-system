@@ -17,6 +17,7 @@ import toast from 'react-hot-toast';
 import { parseQuestionsCSV, type CSVParseResult } from '@/utils/csvParser';
 import { adminService } from '@/services/adminService';
 import type { QuestionSet, MCQQuestion, MCQOption } from '@/services/types';
+import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 interface ImportQuestionsCsvModalProps {
   isOpen: boolean;
@@ -191,7 +192,7 @@ export const ImportQuestionsCsvModal: React.FC<ImportQuestionsCsvModalProps> = (
   const displayedPreview = showAllPreview ? filteredPreview : filteredPreview.slice(0, 5);
 
   return (
-    <div className="modal-backdrop">
+    <div className="modal-backdrop" {...closeOnBackdropClick(onClose)}>
       <div className="modal-panel max-w-3xl animate-in fade-in zoom-in-95 duration-150">
         {/* Modal Header */}
         <div className="section-header">

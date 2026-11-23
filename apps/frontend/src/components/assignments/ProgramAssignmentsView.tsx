@@ -38,6 +38,7 @@ import { roomLink } from '@/utils/shareLinks';
 import { Pagination } from '@/components/ui/Pagination';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { usePaging } from '@/hooks/usePaging';
+import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 interface ProgramAssignmentsViewProps {
   programId: string;
@@ -773,7 +774,7 @@ const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop">
+    <div className="modal-backdrop" {...closeOnBackdropClick(onClose)}>
       <div className="modal-panel max-w-xl">
         <div className="section-header">
           <div>
@@ -1157,7 +1158,7 @@ const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop">
+    <div className="modal-backdrop" {...closeOnBackdropClick(onClose)}>
       <div className="modal-panel max-w-lg">
         <div className="section-header">
           <div>
@@ -1368,7 +1369,7 @@ const ReviewSubmissionsModal: React.FC<ReviewSubmissionsModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop">
+    <div className="modal-backdrop" {...closeOnBackdropClick(onClose)}>
       <div className="modal-panel max-w-4xl flex flex-col">
         {/* Modal Header */}
         <div className="section-header shrink-0">

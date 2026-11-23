@@ -48,6 +48,7 @@ import { CopyLinkButton } from '@/components/ui/CopyLinkButton';
 import { Pagination } from '@/components/ui/Pagination';
 import { ROOM_SECTIONS, loginPathFor, workspaceLink, type RoomSection } from '@/utils/shareLinks';
 import { dashboardHome } from '@/utils/dashboardHome';
+import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 export const ProgramRoomPage: React.FC = () => {
   const { orgSlug = '', programSlug = '' } = useParams<{ orgSlug: string; programSlug: string }>();
@@ -689,6 +690,13 @@ export const ProgramRoomPage: React.FC = () => {
         {checkInSession && (
           <div
             className="modal-backdrop animate-in fade-in"
+            {...closeOnBackdropClick(() => {
+              if (isUploadingProof || checkInMutation.isPending) return;
+              setCheckInSession(null);
+              setProofFile(null);
+              setProofPreviewUrl('');
+              setCheckInNotes('');
+            })}
             onPaste={handlePasteProof}
           >
             <div className="modal-panel max-w-lg animate-in zoom-in-95">
@@ -860,7 +868,7 @@ export const ProgramRoomPage: React.FC = () => {
         )}
 
         {viewProofAttendance && (
-          <div className="modal-backdrop animate-in fade-in">
+          <div className="modal-backdrop animate-in fade-in" {...closeOnBackdropClick(() => setViewProofAttendance(null))}>
             <div className="modal-panel max-w-xl animate-in zoom-in-95">
               <div className="section-header">
                 <div className="flex items-center gap-2.5">

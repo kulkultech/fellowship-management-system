@@ -33,6 +33,7 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useUrlState } from '@/hooks/useUrlState';
 import { workspaceLink } from '@/utils/shareLinks';
 import { ProgramGitHubActivityView } from '@/components/github/ProgramGitHubActivityView';
+import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 // Every menu uses the same card shape as the shared sessions, assignments, and GitHub views
 const cardShell = 'content-card';
@@ -683,7 +684,7 @@ export const MentorDashboardPage: React.FC = () => {
         {/* 5. FELLOW DETAILS DRAWER / MODAL */}
         {/* ========================================================================= */}
         {selectedFellow && (
-          <div className="modal-backdrop animate-in fade-in duration-150">
+          <div className="modal-backdrop animate-in fade-in duration-150" {...closeOnBackdropClick(() => setSelectedFellow(null))}>
             <div className="modal-panel max-w-xl animate-in zoom-in-95 duration-150">
               <div className="section-header">
                 <div className="flex items-center gap-3">

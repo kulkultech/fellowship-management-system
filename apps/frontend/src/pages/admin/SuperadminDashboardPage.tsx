@@ -28,6 +28,7 @@ import toast from 'react-hot-toast';
 import { Pagination } from '@/components/ui/Pagination';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { usePaging } from '@/hooks/usePaging';
+import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 export const SuperadminDashboardPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -632,7 +633,7 @@ export const SuperadminDashboardPage: React.FC = () => {
 
         {/* Edit Company Modal */}
         {editingCompany && (
-          <div className="modal-backdrop animate-in fade-in duration-200">
+          <div className="modal-backdrop animate-in fade-in duration-200" {...closeOnBackdropClick(() => setEditingCompany(null))}>
             <div className="modal-panel max-w-lg animate-in zoom-in-95 duration-200">
               <div className="section-header">
                 <div className="flex items-center gap-3">

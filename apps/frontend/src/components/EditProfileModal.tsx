@@ -24,6 +24,7 @@ import { uploadService } from '@/services/uploadService';
 import { useQueryClient } from '@tanstack/react-query';
 import type { UpdateProfilePayload, Organization } from '@/services/types';
 import toast from 'react-hot-toast';
+import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -256,7 +257,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop">
+    <div className="modal-backdrop" {...closeOnBackdropClick(onClose)}>
       <div className="modal-panel max-w-xl relative animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="section-header">

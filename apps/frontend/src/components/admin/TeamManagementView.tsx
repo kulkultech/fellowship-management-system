@@ -19,6 +19,7 @@ import {
   GraduationCap,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 interface TeamManagementViewProps {
   organizationId?: string;
@@ -465,7 +466,7 @@ export const TeamManagementView: React.FC<TeamManagementViewProps> = ({
 
       {/* Modal 1: Invite Admin Modal */}
       {isInviteModalOpen && (
-        <div className="modal-backdrop animate-in fade-in duration-150">
+        <div className="modal-backdrop animate-in fade-in duration-150" {...closeOnBackdropClick(() => setIsInviteModalOpen(false))}>
           <div className="modal-panel max-w-md animate-in zoom-in-95 duration-150">
             <div className="section-header">
               <div className="flex items-center gap-2.5">
@@ -684,7 +685,7 @@ export const TeamManagementView: React.FC<TeamManagementViewProps> = ({
 
       {/* Modal 2: Confirm Remove Member */}
       {memberToRemove && (
-        <div className="modal-backdrop animate-in fade-in duration-150">
+        <div className="modal-backdrop animate-in fade-in duration-150" {...closeOnBackdropClick(() => { if (!removeMemberMutation.isPending) setMemberToRemove(null); })}>
           <div className="modal-panel max-w-md animate-in zoom-in-95 duration-150">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 bg-red-100 text-red-600 rounded-2xl flex items-center justify-center shrink-0">
@@ -725,7 +726,7 @@ export const TeamManagementView: React.FC<TeamManagementViewProps> = ({
 
       {/* Modal 3: Confirm Revoke Invitation */}
       {invitationToRevoke && (
-        <div className="modal-backdrop animate-in fade-in duration-150">
+        <div className="modal-backdrop animate-in fade-in duration-150" {...closeOnBackdropClick(() => { if (!revokeMutation.isPending) setInvitationToRevoke(null); })}>
           <div className="modal-panel max-w-md animate-in zoom-in-95 duration-150">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 bg-amber-100 text-amber-600 rounded-2xl flex items-center justify-center shrink-0">

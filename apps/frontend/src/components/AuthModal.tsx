@@ -12,6 +12,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import toast from 'react-hot-toast';
 import { trackFirebaseEvent } from '@/lib/firebase';
+import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -85,7 +86,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop">
+    <div className="modal-backdrop" {...closeOnBackdropClick(onClose)}>
       {/* Modal Dialog */}
       <div className="modal-panel max-w-lg animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}

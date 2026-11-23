@@ -61,6 +61,7 @@ import {
   ruleToPreset,
   toLocalDateValue,
 } from './recurrence';
+import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 interface ProgramSessionsViewProps {
   programId: string;
@@ -1216,7 +1217,7 @@ export const ProgramSessionsView: React.FC<ProgramSessionsViewProps> = ({
 
       {/* MODAL 1: Schedule / Edit Session */}
       {isCreateModalOpen && (
-        <div className="modal-backdrop animate-in fade-in duration-200">
+        <div className="modal-backdrop animate-in fade-in duration-200" {...closeOnBackdropClick(() => setIsCreateModalOpen(false))}>
           <div className="modal-panel max-w-xl">
             <div className="section-header">
               <div className="flex items-center gap-3">
@@ -1752,7 +1753,7 @@ export const ProgramSessionsView: React.FC<ProgramSessionsViewProps> = ({
 
       {/* MODAL 2: Interactive Attendance Check Sheet */}
       {activeAttendanceSession && (
-        <div className="modal-backdrop animate-in fade-in duration-200">
+        <div className="modal-backdrop animate-in fade-in duration-200" {...closeOnBackdropClick(() => setActiveAttendanceSession(null))}>
           <div className="modal-panel max-w-4xl flex flex-col justify-between">
             {/* Header */}
             <div className="section-header">
@@ -2053,7 +2054,7 @@ export const ProgramSessionsView: React.FC<ProgramSessionsViewProps> = ({
 
       {/* Mentor Proof Screenshot Lightbox Modal */}
       {previewProof && (
-        <div className="modal-backdrop animate-in fade-in">
+        <div className="modal-backdrop animate-in fade-in" {...closeOnBackdropClick(() => setPreviewProof(null))}>
           <div className="modal-panel max-w-2xl space-y-4 animate-in zoom-in-95">
             <div className="section-header">
               <div className="flex items-center gap-3">

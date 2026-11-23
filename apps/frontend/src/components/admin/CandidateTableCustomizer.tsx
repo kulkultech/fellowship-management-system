@@ -15,6 +15,7 @@ import {
   GraduationCap,
   Sparkles,
 } from 'lucide-react';
+import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 export interface CandidateTableColumnDef {
   id: string;
@@ -372,7 +373,7 @@ export const CandidateTableCustomizer: React.FC<CandidateTableCustomizerProps> =
   };
 
   return (
-    <div className="modal-backdrop animate-in fade-in duration-150">
+    <div className="modal-backdrop animate-in fade-in duration-150" {...closeOnBackdropClick(onClose)}>
       <div className="modal-panel max-w-4xl animate-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="section-header">

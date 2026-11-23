@@ -18,6 +18,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { resolveMediaUrl } from '@/services/apiClient';
+import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 export interface AspectRatioOption {
   id: string;
@@ -324,7 +325,7 @@ export const ProgramImageAdjustModal: React.FC<ProgramImageAdjustModalProps> = (
   if (!isOpen) return null;
 
   return (
-    <div className="modal-backdrop animate-in fade-in duration-200">
+    <div className="modal-backdrop animate-in fade-in duration-200" {...closeOnBackdropClick(() => { if (!isProcessing) onClose(); })}>
       <div className="modal-panel max-w-3xl">
         {/* Header */}
         <div className="section-header">

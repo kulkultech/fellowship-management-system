@@ -169,6 +169,7 @@ import {
   Send,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { closeOnBackdropClick } from '@/utils/backdropClose';
 
 const toDateTimeLocalValue = (dateStr?: string | null): string => {
   if (!dateStr) return '';
@@ -4612,7 +4613,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultView }) => 
         {/* MODAL 3: CREATE NEW QUESTION SET MODAL */}
         {/* ================================================================================= */}
         {isCreateQuestionSetModalOpen && (
-          <div className="modal-backdrop">
+          <div className="modal-backdrop" {...closeOnBackdropClick(() => setIsCreateQuestionSetModalOpen(false))}>
             <div className="modal-panel max-w-lg animate-in fade-in zoom-in-95 duration-200">
               <div className="section-header">
                 <div className="flex items-center gap-2.5">
@@ -5852,7 +5853,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultView }) => 
         {/* MODAL: PIPELINE MODULES CONFIGURATION (LOGIC TEST & AI INTERVIEW SELECTION) */}
         {/* ================================================================================= */}
         {isPipelineConfigModalOpen && (
-          <div className="modal-backdrop">
+          <div className="modal-backdrop" {...closeOnBackdropClick(() => setIsPipelineConfigModalOpen(false))}>
             <div className="modal-panel max-w-lg animate-in fade-in zoom-in-95 duration-200">
               <div className="section-header">
                 <div className="flex items-center gap-3">
@@ -6054,7 +6055,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultView }) => 
 
         {/* EDIT PROGRAM DETAILS MODAL */}
         {isEditProgramModalOpen && editTargetProgram && (
-          <div className="modal-backdrop animate-in fade-in">
+          <div className="modal-backdrop animate-in fade-in" {...closeOnBackdropClick(() => {
+                setIsEditProgramModalOpen(false);
+                setEditTargetProgram(null);
+              })}>
             <div className="modal-panel max-w-2xl">
               <div className="section-header">
                 <div>

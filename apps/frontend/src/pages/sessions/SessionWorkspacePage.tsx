@@ -119,6 +119,8 @@ export const SessionWorkspacePage: React.FC = () => {
   });
   // Live attendance drawer (for mentors)
   const [isAttendanceDrawerOpen, setIsAttendanceDrawerOpen] = useState<boolean>(false);
+  // Set when a press starts on the attendance drawer's backdrop, so only a click that starts and ends outside closes it
+  const attendanceBackdropPressRef = useRef(false);
   // Shared document (Yjs) for the code editor and notes: concurrent edits merge instead of overwriting
   const ydocRef = useRef<Y.Doc | null>(null);
   if (!ydocRef.current) ydocRef.current = new Y.Doc();
@@ -553,9 +555,23 @@ export const SessionWorkspacePage: React.FC = () => {
   const roleLabel = (role: string) =>
     role === 'mentor' ? 'Mentor' : role === 'org_admin' || role === 'superadmin' ? 'Admin' : 'Fellow';
 
-  // Left sidebar: who is currently in the workspace
+  const backLabel = orgSlug && programSlug ? 'Back to Program Room' : 'Back to Dashboard';
+
+  // Left sidebar: the way back at the top (styled like the other pages' nav), then who is in the workspace
   const renderParticipants = (isMinimized: boolean) => (
     <div className="space-y-3">
+      <button
+        type="button"
+        onClick={goBack}
+        className={`nav-item-root group text-slate-600 hover:bg-slate-100 hover:text-slate-900 ${
+          isMinimized ? 'lg:justify-center lg:px-0' : 'justify-start gap-3'
+        }`}
+        title={isMinimized ? backLabel : undefined}
+      >
+        <ArrowLeft className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-kulkul-purple transition" />
+        <span className={`truncate ${isMinimized ? 'lg:hidden' : ''}`}>{backLabel}</span>
+      </button>
+      <div className="border-t border-slate-100" />
       <div className={`flex items-center justify-between px-1 ${isMinimized ? 'lg:hidden' : ''}`}>
         <span className="subsection-title">In this workspace</span>
         <span className="text-2xs font-bold text-slate-400">{people.length}</span>
@@ -928,11 +944,6 @@ export const SessionWorkspacePage: React.FC = () => {
 
             {sessionId && <CopyLinkButton url={workspaceLink(sessionId)} what="workspace" withLabel fullWidth />}
 
-            <button type="button" onClick={goBack} className="btn btn-sm btn-outline xl:w-full">
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{orgSlug && programSlug ? 'Back to Program Room' : 'Back to Dashboard'}</span>
-            </button>
-
             {!isMentorOrAdmin && (
               <label className="flex items-center gap-2 pt-2 text-xs font-bold text-slate-700 cursor-pointer select-none">
                 <input
@@ -951,7 +962,16 @@ export const SessionWorkspacePage: React.FC = () => {
 
       {/* Mentor In-Session Attendance Drawer */}
       {isAttendanceDrawerOpen && (
-        <div className="fixed inset-0 !m-0 z-50 flex items-center justify-end bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+        <div
+          className="fixed inset-0 !m-0 z-50 flex items-center justify-end bg-slate-900/60 backdrop-blur-xs animate-in fade-in"
+          onMouseDown={(e) => {
+            attendanceBackdropPressRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            // A click outside the drawer closes it; attendance changes are already saved
+            if (e.target === e.currentTarget && attendanceBackdropPressRef.current) setIsAttendanceDrawerOpen(false);
+          }}
+        >
           <div className="bg-white border-l border-slate-200 w-full max-w-xl h-full shadow-2xl flex flex-col justify-between p-6 space-y-4 animate-in slide-in-from-right duration-200">
             {/* Header */}
             <div className="section-header">
