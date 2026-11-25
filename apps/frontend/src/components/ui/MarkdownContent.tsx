@@ -1,4 +1,5 @@
 import React from 'react';
+import * as Sentry from '@sentry/react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
@@ -56,8 +57,20 @@ const components: Components = {
  */
 export const MarkdownContent: React.FC<MarkdownContentProps> = ({ children, className = '' }) => (
   <div className={`markdown-body ${className}`}>
-    <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={components}>
-      {children}
-    </ReactMarkdown>
+    {/* If the browser fails to format it (seen once in Firefox), show the plain text instead of a blank page */}
+    <Sentry.ErrorBoundary
+      fallback={({ resetError }) => (
+        <div>
+          <p className="whitespace-pre-wrap break-words">{children}</p>
+          <button type="button" onClick={resetError} className="btn btn-sm btn-ghost mt-2 -ml-2">
+            Show formatted
+          </button>
+        </div>
+      )}
+    >
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={components}>
+        {children}
+      </ReactMarkdown>
+    </Sentry.ErrorBoundary>
   </div>
 );
