@@ -237,12 +237,17 @@ func New(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handl
 		// Public Auth, Candidate/Company Registration & Activation
 		api.Route("/auth", func(a chi.Router) {
 			a.Use(middleware.LimitByClientIP(30, time.Minute))
-			a.Post("/register-candidate", authHandler.RegisterCandidate)
-			a.Post("/register-company", authHandler.RegisterCompany)
+			// Routes that create accounts or send email get a tighter hourly limit per IP, shared between them,
+			// so a bot can't use sign-up or password reset to mail strangers
+			a.Group(func(mail chi.Router) {
+				mail.Use(middleware.LimitByClientIP(10, time.Hour))
+				mail.Post("/register-candidate", authHandler.RegisterCandidate)
+				mail.Post("/register-company", authHandler.RegisterCompany)
+				mail.Post("/resend-activation", authHandler.ResendActivation)
+				mail.Post("/forgot-password", authHandler.ForgotPassword)
+			})
 			a.Post("/activate", authHandler.ActivateAccount)
 			a.Get("/activate", authHandler.ActivateAccount)
-			a.Post("/resend-activation", authHandler.ResendActivation)
-			a.Post("/forgot-password", authHandler.ForgotPassword)
 			a.Get("/reset-password/verify", authHandler.VerifyResetToken)
 			a.Post("/reset-password", authHandler.ResetPassword)
 			a.Post("/login", authHandler.Login)

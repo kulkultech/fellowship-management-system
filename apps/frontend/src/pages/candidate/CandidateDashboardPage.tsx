@@ -36,6 +36,7 @@ import { credentialService } from '@/services/credentialService';
 import { AddBadgeToWallet } from '@/components/credentials/AddBadgeToWallet';
 import { ScheduleCalendar } from '@/components/schedule/ScheduleCalendar';
 import { useCandidateSchedule } from '@/components/schedule/useCandidateSchedule';
+import { HoneypotField } from '@/components/HoneypotField';
 
 interface CandidateApplicationItem {
   applicant_id: string;
@@ -90,6 +91,7 @@ export const CandidateDashboardPage: React.FC = () => {
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formPassword, setFormPassword] = useState('');
+  const [formWebsite, setFormWebsite] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activationPendingEmail, setActivationPendingEmail] = useState<string | null>(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
@@ -203,6 +205,7 @@ export const CandidateDashboardPage: React.FC = () => {
         name: formName.trim(),
         email: formEmail.trim().toLowerCase(),
         password: formPassword,
+        website: formWebsite,
       });
 
       if (res.requires_activation) {
@@ -547,7 +550,8 @@ export const CandidateDashboardPage: React.FC = () => {
                       <div className="flex-grow border-t border-slate-200"></div>
                     </div>
 
-                    <form onSubmit={handleRegisterCandidate} className="space-y-4 text-left">
+                    <form onSubmit={handleRegisterCandidate} className="space-y-4 text-left relative">
+                      <HoneypotField value={formWebsite} onChange={setFormWebsite} />
                       <div>
                         <label className="field-label">Full Name</label>
                         <div className="relative">

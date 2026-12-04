@@ -429,6 +429,8 @@ export interface CandidateRegistrationPayload {
   name: string;
   email: string;
   password: string;
+  /** Honeypot, see HoneypotField */
+  website?: string;
 }
 
 export interface RegistrationResponse {
@@ -450,6 +452,8 @@ export interface CompanyRegistrationPayload {
   admin_name: string;
   admin_email: string;
   admin_password?: string;
+  /** Honeypot, see HoneypotField */
+  website?: string;
 }
 
 export interface PipelineConfigPayload {

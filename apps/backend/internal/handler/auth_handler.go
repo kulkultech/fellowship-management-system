@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -89,6 +90,8 @@ type RegisterCompanyRequest struct {
 	AdminName     string `json:"admin_name"`
 	AdminEmail    string `json:"admin_email"`
 	AdminPassword string `json:"admin_password"`
+	// Website is a honeypot: the form hides it from people, so only bots fill it in
+	Website string `json:"website,omitempty"`
 }
 
 type OrganizationInfo struct {
@@ -115,6 +118,8 @@ type RegisterCandidateRequest struct {
 	Name     string `json:"name"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	// Website is a honeypot, as in RegisterCompanyRequest
+	Website string `json:"website,omitempty"`
 }
 
 type ActivateAccountRequest struct {
@@ -158,6 +163,17 @@ func (h *AuthHandler) RegisterCandidate(w http.ResponseWriter, r *http.Request) 
 
 	req.Name = strings.TrimSpace(req.Name)
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+
+	if strings.TrimSpace(req.Website) != "" {
+		// A bot filled the hidden field: answer as if it worked, but create nothing and send nothing
+		slog.Warn("candidate registration honeypot filled", "ip", clientIP(r))
+		httpx.JSON(w, http.StatusCreated, map[string]any{
+			"message":             "Registration successful! Please check your email to activate your account.",
+			"requires_activation": true,
+			"email":               req.Email,
+		})
+		return
+	}
 
 	if req.Name == "" || req.Email == "" || !strings.Contains(req.Email, "@") {
 		httpx.Error(w, http.StatusBadRequest, "full name and a valid email address are required")
@@ -212,6 +228,18 @@ func (h *AuthHandler) RegisterCandidate(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+// isSignedInAsEmail reports whether this request carries a valid session for the account with this email.
+func (h *AuthHandler) isSignedInAsEmail(r *http.Request, email string) bool {
+	u, err := h.userRepo.GetByEmail(r.Context(), email)
+	return err == nil && u != nil && h.isSignedInAs(r, u.ID)
+}
+
+// clientIP is the caller's address for logs (see middleware.ClientIPKey).
+func clientIP(r *http.Request) string {
+	ip, _ := middleware.ClientIPKey(r)
+	return ip
+}
+
 // isSignedInAs reports whether this request carries a valid session for the given user.
 func (h *AuthHandler) isSignedInAs(r *http.Request, userID uuid.UUID) bool {
 	cookie, err := r.Cookie(auth.AuthCookieName)
@@ -238,6 +266,19 @@ func (h *AuthHandler) RegisterCompany(w http.ResponseWriter, r *http.Request) {
 		req.ContactEmail = req.AdminEmail
 	}
 
+	if strings.TrimSpace(req.Website) != "" {
+		// A bot filled the hidden field: answer as if it worked, but create nothing and send nothing
+		slog.Warn("company registration honeypot filled", "ip", clientIP(r))
+		httpx.JSON(w, http.StatusCreated, map[string]any{
+			"message":             "Company registered successfully! Please check your email to activate your account. Your application will be reviewed by the platform administrator.",
+			"status":              string(model.OrgStatusPendingApproval),
+			"requires_approval":   true,
+			"requires_activation": true,
+			"admin_email":         req.AdminEmail,
+		})
+		return
+	}
+
 	if req.CompanyName == "" || req.CompanySlug == "" || req.AdminEmail == "" {
 		httpx.Error(w, http.StatusBadRequest, "company name, slug, and admin email are required")
 		return
@@ -257,6 +298,13 @@ func (h *AuthHandler) RegisterCompany(w http.ResponseWriter, r *http.Request) {
 			httpx.Error(w, http.StatusConflict, "An account with this admin email already exists. Sign in with it first (or enter its current password), then register your company.")
 			return
 		}
+	}
+
+	// A new admin account needs a password; only a signed-in account may register without one.
+	// Otherwise anyone could create a passwordless account for any address and have us email it.
+	if req.AdminPassword == "" && !h.isSignedInAsEmail(r, req.AdminEmail) {
+		httpx.Error(w, http.StatusBadRequest, "admin password must be at least 6 characters")
+		return
 	}
 
 	// 1. Create Organization in pending_approval status so superadmin must approve before company can access workspace
@@ -340,7 +388,8 @@ func (h *AuthHandler) RegisterCompany(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if h.emailSvc != nil {
+	// An unverified address already got the activation email; don't send it a second one
+	if h.emailSvc != nil && !requiresActivation {
 		_ = h.emailSvc.SendRegistrationEmail(user.Email, user.Name, org.Name, "")
 	}
 

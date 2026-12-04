@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
+import { HoneypotField } from '../components/HoneypotField';
 import { useAuth } from '../hooks/useAuth';
 import { useAuthStore } from '../hooks/useAuthStore';
 import { authService } from '../services/authService';
@@ -37,6 +38,7 @@ export const CompanyRegisterPage: React.FC = () => {
   const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const [website, setWebsite] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -146,6 +148,7 @@ export const CompanyRegisterPage: React.FC = () => {
         admin_name: adminName.trim(),
         admin_email: adminEmail.trim().toLowerCase(),
         admin_password: adminPassword,
+        website,
       });
 
       if (res?.requires_activation) {
@@ -330,7 +333,8 @@ export const CompanyRegisterPage: React.FC = () => {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="content-card space-y-8">
+            <form onSubmit={handleSubmit} className="content-card space-y-8 relative">
+              <HoneypotField value={website} onChange={setWebsite} />
               {/* Section 1: Company Profile */}
               <div>
                 <div className="flex items-center gap-2 pb-3 border-b border-slate-100 mb-6">
