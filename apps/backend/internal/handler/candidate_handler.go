@@ -16,28 +16,28 @@ import (
 )
 
 type CandidateApplicationItem struct {
-	ApplicantID      string               `json:"applicant_id"`
-	Email            string               `json:"email"`
-	FullName         string               `json:"full_name"`
-	CurrentStage     model.ApplicantStage `json:"current_stage"`
-	ProgramID        string               `json:"program_id"`
-	ProgramSlug      string               `json:"program_slug"`
-	ProgramName      string               `json:"program_name"`
-	TrackID          string               `json:"track_id,omitempty"`
-	TrackSlug        string               `json:"track_slug,omitempty"`
-	TrackName        string               `json:"track_name,omitempty"`
-	OrganizationID   string               `json:"organization_id"`
-	OrgSlug          string               `json:"org_slug"`
-	OrgName          string               `json:"org_name"`
-	OrgLogoURL       string               `json:"org_logo_url,omitempty"`
-	TestToken        string               `json:"test_token,omitempty"`
-	TestScore        int                  `json:"test_score"`
-	TestPassed       bool                 `json:"test_passed"`
-	TestStatus       string               `json:"test_status,omitempty"`
-	TimeSpentSeconds int                  `json:"time_spent_seconds"`
-	InterviewToken   string               `json:"interview_token,omitempty"`
-	InterviewStatus  string               `json:"interview_status,omitempty"`
-	InterviewScore   int                  `json:"interview_score"`
+	ApplicantID          string               `json:"applicant_id"`
+	Email                string               `json:"email"`
+	FullName             string               `json:"full_name"`
+	CurrentStage         model.ApplicantStage `json:"current_stage"`
+	ProgramID            string               `json:"program_id"`
+	ProgramSlug          string               `json:"program_slug"`
+	ProgramName          string               `json:"program_name"`
+	TrackID              string               `json:"track_id,omitempty"`
+	TrackSlug            string               `json:"track_slug,omitempty"`
+	TrackName            string               `json:"track_name,omitempty"`
+	OrganizationID       string               `json:"organization_id"`
+	OrgSlug              string               `json:"org_slug"`
+	OrgName              string               `json:"org_name"`
+	OrgLogoURL           string               `json:"org_logo_url,omitempty"`
+	TestToken            string               `json:"test_token,omitempty"`
+	TestScore            int                  `json:"test_score"`
+	TestPassed           bool                 `json:"test_passed"`
+	TestStatus           string               `json:"test_status,omitempty"`
+	TimeSpentSeconds     int                  `json:"time_spent_seconds"`
+	InterviewToken       string               `json:"interview_token,omitempty"`
+	InterviewStatus      string               `json:"interview_status,omitempty"`
+	InterviewScore       int                  `json:"interview_score"`
 	CandidateFlow        []string             `json:"candidate_flow,omitempty"`
 	NextStep             string               `json:"next_step,omitempty"`
 	RedirectURL          string               `json:"redirect_url,omitempty"`
@@ -80,7 +80,8 @@ func (h *CandidateHandler) GetCandidateApplications(w http.ResponseWriter, r *ht
 		return
 	}
 
-	targetEmail := strings.TrimSpace(strings.ToLower(claims.Email))
+	ownEmail := strings.TrimSpace(strings.ToLower(claims.Email))
+	targetEmail := ownEmail
 
 	// If superadmin, org_admin, or reviewer, allow filtering by explicit query email
 	if claims.Role == "superadmin" || claims.Role == "org_admin" || claims.Role == "reviewer" {
@@ -88,6 +89,8 @@ func (h *CandidateHandler) GetCandidateApplications(w http.ResponseWriter, r *ht
 			targetEmail = queryEmail
 		}
 	}
+	// Looking up someone else, staff only see applications to their own organization (superadmins all)
+	lookingUpOther := targetEmail != ownEmail
 
 	if targetEmail == "" {
 		httpx.Error(w, http.StatusBadRequest, "valid authenticated email is required")
@@ -102,6 +105,9 @@ func (h *CandidateHandler) GetCandidateApplications(w http.ResponseWriter, r *ht
 
 	items := make([]CandidateApplicationItem, 0, len(applicants))
 	for _, app := range applicants {
+		if lookingUpOther && !isStaffOfOrg(claims, app.OrganizationID) {
+			continue
+		}
 		program, err := h.programRepo.GetByID(r.Context(), app.ProgramID)
 		if err != nil || program == nil {
 			continue
@@ -248,10 +254,12 @@ func (h *CandidateHandler) DeleteCandidateApplication(w http.ResponseWriter, r *
 		return
 	}
 
-	// Candidates can only delete their own application; superadmin / org_admin can delete too
+	// Candidates can only delete their own application; superadmins can delete any, and org admins
+	// those to their own organization
 	userEmail := strings.TrimSpace(strings.ToLower(claims.Email))
 	appEmail := strings.TrimSpace(strings.ToLower(app.Email))
-	if claims.Role != "superadmin" && claims.Role != "org_admin" && userEmail != appEmail {
+	orgAdminOfApp := claims.Role == "org_admin" && isStaffOfOrg(claims, app.OrganizationID)
+	if claims.Role != "superadmin" && !orgAdminOfApp && userEmail != appEmail {
 		httpx.Error(w, http.StatusForbidden, "unauthorized to delete this application")
 		return
 	}

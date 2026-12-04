@@ -88,25 +88,80 @@ func NewSessionHandler(
 	return h
 }
 
-// canManageSessions checks whether the user is an admin or an assigned mentor
+// canManageSessions allows superadmins, admins and reviewers of the program's organization, and
+// mentors assigned to the program.
 func (h *SessionHandler) canManageSessions(r *http.Request, programID uuid.UUID) bool {
 	claims, ok := middleware.GetUser(r.Context())
 	if !ok || claims == nil {
 		return false
 	}
-	if claims.Role == model.RoleSuperadmin || claims.Role == model.RoleOrgAdmin || claims.Role == model.RoleReviewer {
+	switch claims.Role {
+	case model.RoleSuperadmin:
 		return true
-	}
-	if claims.Role == model.RoleMentor {
-		// Verify mentor assignment to program
+	case model.RoleOrgAdmin, model.RoleReviewer:
+		if h.programRepo == nil {
+			return false
+		}
+		program, err := h.programRepo.GetByID(r.Context(), programID)
+		return err == nil && program != nil && isStaffOfOrg(claims, program.OrganizationID)
+	case model.RoleMentor:
 		if h.mentorRepo != nil {
 			isAssigned, err := h.mentorRepo.IsMentorOfProgram(r.Context(), claims.UserID, programID)
-			if err == nil && isAssigned {
-				return true
-			}
+			return err == nil && isAssigned
 		}
 	}
 	return false
+}
+
+// loadProgramSession loads the {sessionId} session and answers 404 unless it belongs to programID,
+// so a program's staff can't reach another program's sessions through their own program's URL.
+func (h *SessionHandler) loadProgramSession(w http.ResponseWriter, r *http.Request, programID, sessionID uuid.UUID) (*model.ProgramSession, bool) {
+	sess, err := h.sessionRepo.GetSessionByID(r.Context(), sessionID)
+	if err != nil && !errors.Is(err, repository.ErrSessionNotFound) {
+		httpx.Error(w, http.StatusInternalServerError, "failed to get session: "+err.Error())
+		return nil, false
+	}
+	if err != nil || sess == nil || sess.ProgramID != programID {
+		httpx.Error(w, http.StatusNotFound, "session not found")
+		return nil, false
+	}
+	return sess, true
+}
+
+// programApplicantIDs is the set of the program's (not deleted) applicants.
+func (h *SessionHandler) programApplicantIDs(ctx context.Context, programID uuid.UUID) (map[uuid.UUID]bool, error) {
+	apps, err := h.applicantRepo.ListByProgram(ctx, programID, "")
+	if err != nil && !errors.Is(err, repository.ErrApplicantNotFound) {
+		return nil, err
+	}
+	ids := make(map[uuid.UUID]bool, len(apps))
+	for _, a := range apps {
+		ids[a.ID] = true
+	}
+	return ids, nil
+}
+
+// validSessionMentor reports whether mentorID may lead a session of the program: a mentor assigned
+// to it, or an admin or reviewer of the program's organization.
+func (h *SessionHandler) validSessionMentor(ctx context.Context, programID, mentorID uuid.UUID) bool {
+	if h.mentorRepo != nil {
+		if ok, err := h.mentorRepo.IsMentorOfProgram(ctx, mentorID, programID); err == nil && ok {
+			return true
+		}
+	}
+	if h.userRepo == nil || h.programRepo == nil {
+		return false
+	}
+	program, err := h.programRepo.GetByID(ctx, programID)
+	if err != nil || program == nil {
+		return false
+	}
+	u, err := h.userRepo.GetByID(ctx, mentorID)
+	if err != nil || u == nil {
+		return false
+	}
+	return (u.Role == model.RoleOrgAdmin || u.Role == model.RoleReviewer) &&
+		u.OrganizationID != nil && *u.OrganizationID == program.OrganizationID
 }
 
 // sessionMentor is a program mentor a session can be given. HostsMeet is true when the session's
@@ -186,10 +241,14 @@ func (h *SessionHandler) ListSessions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	sessions, err := h.sessionRepo.ListSessionsByProgram(r.Context(), programID, trackID, fellowApplicantID)
-	if err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "failed to list sessions: "+err.Error())
-		return
+	// Only the program's staff and its fellows see its sessions; anyone else gets an empty list.
+	var sessions []model.ProgramSession
+	if claims != nil && h.canJoinWorkspace(r.Context(), claims, programID) {
+		sessions, err = h.sessionRepo.ListSessionsByProgram(r.Context(), programID, trackID, fellowApplicantID)
+		if err != nil {
+			httpx.Error(w, http.StatusInternalServerError, "failed to list sessions: "+err.Error())
+			return
+		}
 	}
 	if sessions == nil {
 		sessions = []model.ProgramSession{}
@@ -354,6 +413,11 @@ func (h *SessionHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
 
 	if req.Title == "" {
 		httpx.Error(w, http.StatusBadRequest, "session title is required")
+		return
+	}
+
+	if req.MentorID != nil && !h.validSessionMentor(r.Context(), programID, *req.MentorID) {
+		httpx.Error(w, http.StatusBadRequest, "the session's mentor must be a mentor or admin of this program")
 		return
 	}
 
@@ -537,6 +601,20 @@ func (h *SessionHandler) GetSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Only the program's staff and fellows may read it. Under /programs/{programId}/sessions the
+	// session must also belong to that program.
+	claims, _ := middleware.GetUser(r.Context())
+	if programIDStr := chi.URLParam(r, "programId"); programIDStr != "" {
+		if programID, err := uuid.Parse(programIDStr); err != nil || programID != sess.ProgramID {
+			httpx.Error(w, http.StatusNotFound, "session not found")
+			return
+		}
+	}
+	if claims == nil || !h.canJoinWorkspace(r.Context(), claims, sess.ProgramID) {
+		httpx.Error(w, http.StatusNotFound, "session not found")
+		return
+	}
+
 	// The workspace page shows which organization the session belongs to
 	resp := struct {
 		*model.ProgramSession
@@ -571,19 +649,21 @@ func (h *SessionHandler) UpdateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	existing, err := h.sessionRepo.GetSessionByID(r.Context(), sessionID)
-	if err != nil {
-		if errors.Is(err, repository.ErrSessionNotFound) {
-			httpx.Error(w, http.StatusNotFound, "session not found")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "failed to get session: "+err.Error())
+	existing, ok := h.loadProgramSession(w, r, programID, sessionID)
+	if !ok {
 		return
 	}
 
 	var req CreateSessionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		return
+	}
+
+	// A newly chosen mentor must belong to the program (a mentor kept from before stays allowed).
+	if req.MentorID != nil && (existing.MentorID == nil || *existing.MentorID != *req.MentorID) &&
+		!h.validSessionMentor(r.Context(), programID, *req.MentorID) {
+		httpx.Error(w, http.StatusBadRequest, "the session's mentor must be a mentor or admin of this program")
 		return
 	}
 
@@ -736,15 +816,16 @@ func (h *SessionHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	existing, getErr := h.sessionRepo.GetSessionByID(r.Context(), sessionID)
-	if getErr == nil && existing != nil {
-		if existing.SeriesID != nil {
-			h.deleteRecurringSessions(w, r, existing, r.URL.Query().Get("scope"))
-			return
-		}
-		if h.calendarService != nil && existing.GoogleCalendarEventID != "" {
-			_ = h.calendarService.DeleteEvent(r.Context(), existing.GoogleCalendarEventID, existing.GoogleCalendarHost)
-		}
+	existing, ok := h.loadProgramSession(w, r, programID, sessionID)
+	if !ok {
+		return
+	}
+	if existing.SeriesID != nil {
+		h.deleteRecurringSessions(w, r, existing, r.URL.Query().Get("scope"))
+		return
+	}
+	if h.calendarService != nil && existing.GoogleCalendarEventID != "" {
+		_ = h.calendarService.DeleteEvent(r.Context(), existing.GoogleCalendarEventID, existing.GoogleCalendarHost)
 	}
 
 	if err := h.sessionRepo.DeleteSession(r.Context(), sessionID); err != nil {
@@ -777,6 +858,9 @@ func (h *SessionHandler) GetSessionAttendance(w http.ResponseWriter, r *http.Req
 
 	if !h.canManageSessions(r, programID) {
 		httpx.Error(w, http.StatusForbidden, "unauthorized to view session attendance")
+		return
+	}
+	if _, ok := h.loadProgramSession(w, r, programID, sessionID); !ok {
 		return
 	}
 
@@ -823,6 +907,9 @@ func (h *SessionHandler) BatchUpdateAttendance(w http.ResponseWriter, r *http.Re
 		httpx.Error(w, http.StatusForbidden, "unauthorized to update session attendance")
 		return
 	}
+	if _, ok := h.loadProgramSession(w, r, programID, sessionID); !ok {
+		return
+	}
 
 	claims, _ := middleware.GetUser(r.Context())
 	markedBy := claims.UserID
@@ -831,6 +918,19 @@ func (h *SessionHandler) BatchUpdateAttendance(w http.ResponseWriter, r *http.Re
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return
+	}
+
+	// Every fellow marked must be an applicant of this program
+	inProgram, err := h.programApplicantIDs(r.Context(), programID)
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "failed to verify fellows: "+err.Error())
+		return
+	}
+	for _, a := range req.Attendances {
+		if !inProgram[a.ApplicantID] {
+			httpx.Error(w, http.StatusBadRequest, "applicant "+a.ApplicantID.String()+" is not in this program")
+			return
+		}
 	}
 
 	var toUpdate []model.SessionAttendance
@@ -975,6 +1075,13 @@ func (h *SessionHandler) ValidateAttendance(w http.ResponseWriter, r *http.Reque
 
 	if !h.canManageSessions(r, programID) {
 		httpx.Error(w, http.StatusForbidden, "unauthorized to validate attendance for this program")
+		return
+	}
+	if _, ok := h.loadProgramSession(w, r, programID, sessionID); !ok {
+		return
+	}
+	if app, err := h.applicantRepo.GetByID(r.Context(), applicantID); err != nil || app == nil || app.ProgramID != programID {
+		httpx.Error(w, http.StatusNotFound, "applicant not found in this program")
 		return
 	}
 
@@ -1275,5 +1382,3 @@ func (h *SessionHandler) UpdateWorkspaceState(w http.ResponseWriter, r *http.Req
 
 	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
-
-

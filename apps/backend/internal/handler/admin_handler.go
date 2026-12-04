@@ -149,6 +149,9 @@ func (h *AdminHandler) ListApplicants(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "invalid program_id")
 		return
 	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, programID); !ok {
+		return
+	}
 
 	rows, err := h.loadApplicantRows(r.Context(), programID, q.Get("stage"))
 	if err != nil {
@@ -322,13 +325,8 @@ func (h *AdminHandler) GetApplicantDetail(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	applicant, err := h.applicantRepo.GetByID(r.Context(), applicantID)
-	if err != nil {
-		if errors.Is(err, repository.ErrApplicantNotFound) {
-			httpx.Error(w, http.StatusNotFound, "applicant not found")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "failed to load applicant")
+	applicant, ok := h.loadApplicantForStaff(w, r, applicantID)
+	if !ok {
 		return
 	}
 
@@ -468,6 +466,10 @@ func (h *AdminHandler) UpdateApplicantStage(w http.ResponseWriter, r *http.Reque
 	applicantID, err := uuid.Parse(idStr)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid applicant id")
+		return
+	}
+
+	if _, ok := h.loadApplicantForStaff(w, r, applicantID); !ok {
 		return
 	}
 
@@ -804,16 +806,9 @@ func (h *AdminHandler) DeleteApplicant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Superadmin can delete any applicant. Org admin/reviewer can only delete applicants of their org.
-	if claims.Role != model.RoleSuperadmin {
-		orgID, _ := h.resolveOrgID(r, claims)
-		if orgID == uuid.Nil && claims.OrganizationID != nil {
-			orgID = *claims.OrganizationID
-		}
-		rsaOrgID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-		if orgID != uuid.Nil && applicant.OrganizationID != orgID && applicant.OrganizationID != rsaOrgID && orgID != rsaOrgID {
-			httpx.Error(w, http.StatusForbidden, "unauthorized to delete applicant of another organization")
-			return
-		}
+	if !isStaffOfOrg(claims, applicant.OrganizationID) {
+		httpx.Error(w, http.StatusForbidden, "unauthorized to delete applicant of another organization")
+		return
 	}
 
 	if err := h.applicantRepo.Delete(r.Context(), applicantID); err != nil {
@@ -924,16 +919,9 @@ func (h *AdminHandler) InviteApplicantToProgramRoom(w http.ResponseWriter, r *ht
 	}
 
 	// Superadmin can invite any applicant. Org admin/reviewer can only invite applicants of their org.
-	if claims.Role != model.RoleSuperadmin {
-		orgID, _ := h.resolveOrgID(r, claims)
-		if orgID == uuid.Nil && claims.OrganizationID != nil {
-			orgID = *claims.OrganizationID
-		}
-		rsaOrgID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-		if orgID != uuid.Nil && applicant.OrganizationID != orgID && applicant.OrganizationID != rsaOrgID && orgID != rsaOrgID {
-			httpx.Error(w, http.StatusForbidden, "unauthorized to invite applicant of another organization")
-			return
-		}
+	if !isStaffOfOrg(claims, applicant.OrganizationID) {
+		httpx.Error(w, http.StatusForbidden, "unauthorized to invite applicant of another organization")
+		return
 	}
 
 	// Candidate must be approved for live cohort or completed
@@ -1254,23 +1242,131 @@ func (h *AdminHandler) resolveOrgID(r *http.Request, claims *auth.Claims) (uuid.
 		return uuid.MustParse("00000000-0000-0000-0000-000000000001"), nil
 	}
 
+	// Everyone else works only in their own organization, and it must still exist.
 	if claims != nil && claims.OrganizationID != nil && *claims.OrganizationID != uuid.Nil {
 		if _, err := h.orgRepo.GetByID(ctx, *claims.OrganizationID); err == nil {
 			return *claims.OrganizationID, nil
 		}
 	}
-	// Fallback 1: Look up "acme" default org
-	org, err := h.orgRepo.GetBySlug(ctx, "acme")
-	if err == nil && org != nil && org.ID != uuid.Nil {
-		return org.ID, nil
+	return uuid.Nil, errNoOrganization
+}
+
+// errNoOrganization: a non-superadmin caller has no organization, or it no longer exists.
+var errNoOrganization = errors.New("your account is not linked to an organization")
+
+// callerOrgID is resolveOrgID that answers 403 when the caller has no organization.
+func (h *AdminHandler) callerOrgID(w http.ResponseWriter, r *http.Request, claims *auth.Claims) (uuid.UUID, bool) {
+	orgID, err := h.resolveOrgID(r, claims)
+	if err != nil || orgID == uuid.Nil {
+		httpx.Error(w, http.StatusForbidden, errNoOrganization.Error())
+		return uuid.Nil, false
 	}
-	// Fallback 2: Get first org from repository
-	orgs, err := h.orgRepo.List(ctx, "")
-	if err == nil && len(orgs) > 0 {
-		return orgs[0].ID, nil
+	return orgID, true
+}
+
+// loadApplicantForStaff loads an applicant for an admin screen: 404 when it doesn't exist or
+// belongs to another organization.
+func (h *AdminHandler) loadApplicantForStaff(w http.ResponseWriter, r *http.Request, applicantID uuid.UUID) (*model.Applicant, bool) {
+	applicant, err := h.applicantRepo.GetByID(r.Context(), applicantID)
+	if err != nil || applicant == nil {
+		if err == nil || errors.Is(err, repository.ErrApplicantNotFound) {
+			httpx.Error(w, http.StatusNotFound, "applicant not found")
+			return nil, false
+		}
+		httpx.Error(w, http.StatusInternalServerError, "failed to load applicant")
+		return nil, false
 	}
-	// Fallback 3: In-memory fallback
-	return uuid.MustParse("00000000-0000-0000-0000-000000000001"), nil
+	if !requireStaffOfOrg(w, r, applicant.OrganizationID, "applicant") {
+		return nil, false
+	}
+	return applicant, true
+}
+
+// loadTrackForStaff loads a track and its program: 404 when either doesn't exist or the program
+// belongs to another organization.
+func (h *AdminHandler) loadTrackForStaff(w http.ResponseWriter, r *http.Request, trackID uuid.UUID) (*model.Track, *model.Program, bool) {
+	track, err := h.trackRepo.GetByID(r.Context(), trackID)
+	if err != nil || track == nil {
+		httpx.Error(w, http.StatusNotFound, "track not found")
+		return nil, nil, false
+	}
+	program, err := h.programRepo.GetByID(r.Context(), track.ProgramID)
+	if err != nil || program == nil {
+		httpx.Error(w, http.StatusNotFound, "track not found")
+		return nil, nil, false
+	}
+	if !requireStaffOfOrg(w, r, program.OrganizationID, "track") {
+		return nil, nil, false
+	}
+	return track, program, true
+}
+
+// questionSetOrg returns the organization that owns a question set: its own organization, else
+// its program's. ok is false for a set tied to neither.
+func (h *AdminHandler) questionSetOrg(ctx context.Context, set *model.QuestionSet) (uuid.UUID, bool) {
+	if set.OrganizationID != nil && *set.OrganizationID != uuid.Nil {
+		return *set.OrganizationID, true
+	}
+	if set.ProgramID != nil && *set.ProgramID != uuid.Nil {
+		if program, err := h.programRepo.GetByID(ctx, *set.ProgramID); err == nil && program != nil {
+			return program.OrganizationID, true
+		}
+	}
+	return uuid.Nil, false
+}
+
+// loadQuestionSetForStaff loads a question set: 404 when it doesn't exist or belongs to another
+// organization. A set with no organization and no program is for superadmins only.
+func (h *AdminHandler) loadQuestionSetForStaff(w http.ResponseWriter, r *http.Request, setID uuid.UUID) (*model.QuestionSet, bool) {
+	set, err := h.questionSetRepo.GetByID(r.Context(), setID)
+	if err != nil || set == nil {
+		if err == nil || errors.Is(err, repository.ErrQuestionSetNotFound) {
+			httpx.Error(w, http.StatusNotFound, "question set not found")
+			return nil, false
+		}
+		httpx.Error(w, http.StatusInternalServerError, "failed to fetch question set")
+		return nil, false
+	}
+	orgID, owned := h.questionSetOrg(r.Context(), set)
+	if !owned {
+		claims, ok := middleware.GetUser(r.Context())
+		if !ok || claims == nil {
+			httpx.Error(w, http.StatusUnauthorized, "unauthorized")
+			return nil, false
+		}
+		if claims.Role != model.RoleSuperadmin {
+			httpx.Error(w, http.StatusNotFound, "question set not found")
+			return nil, false
+		}
+		return set, true
+	}
+	if !requireStaffOfOrg(w, r, orgID, "question set") {
+		return nil, false
+	}
+	return set, true
+}
+
+// requireQuestionSetInOrg checks that a question set picked in a request body (for a program or
+// track of orgID) belongs to orgID. Superadmins may pick any set. It answers 404 when refusing.
+func (h *AdminHandler) requireQuestionSetInOrg(w http.ResponseWriter, r *http.Request, setID *uuid.UUID, orgID uuid.UUID) bool {
+	if setID == nil || *setID == uuid.Nil {
+		return true
+	}
+	claims, ok := middleware.GetUser(r.Context())
+	if !ok || claims == nil {
+		httpx.Error(w, http.StatusUnauthorized, "unauthorized")
+		return false
+	}
+	if claims.Role == model.RoleSuperadmin {
+		return true
+	}
+	if set, err := h.questionSetRepo.GetByID(r.Context(), *setID); err == nil && set != nil {
+		if owner, owned := h.questionSetOrg(r.Context(), set); owned && owner == orgID {
+			return true
+		}
+	}
+	httpx.Error(w, http.StatusNotFound, "question set not found")
+	return false
 }
 
 func (h *AdminHandler) ListPrograms(w http.ResponseWriter, r *http.Request) {
@@ -1288,7 +1384,10 @@ func (h *AdminHandler) ListPrograms(w http.ResponseWriter, r *http.Request) {
 	if claims != nil && claims.Role == model.RoleSuperadmin && targetOrgStr == "" {
 		programs, err = h.programRepo.ListAll(r.Context())
 	} else {
-		orgID, _ := h.resolveOrgID(r, claims)
+		orgID, ok := h.callerOrgID(w, r, claims)
+		if !ok {
+			return
+		}
 		programs, err = h.programRepo.ListByOrg(r.Context(), orgID)
 	}
 
@@ -1339,7 +1438,7 @@ func (h *AdminHandler) CreateProgram(w http.ResponseWriter, r *http.Request) {
 	claims, _ := middleware.GetUser(r.Context())
 	orgID, err := h.resolveOrgID(r, claims)
 	if err != nil || orgID == uuid.Nil {
-		httpx.Error(w, http.StatusBadRequest, "organization context not found")
+		httpx.Error(w, http.StatusForbidden, "organization context not found")
 		return
 	}
 
@@ -1351,6 +1450,9 @@ func (h *AdminHandler) CreateProgram(w http.ResponseWriter, r *http.Request) {
 
 	if strings.TrimSpace(req.Slug) == "" || strings.TrimSpace(req.Name) == "" {
 		httpx.Error(w, http.StatusBadRequest, "slug and name are required")
+		return
+	}
+	if !h.requireQuestionSetInOrg(w, r, req.QuestionSetID, orgID) {
 		return
 	}
 
@@ -1433,19 +1535,12 @@ func (h *AdminHandler) DeleteProgram(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Superadmin can delete any program across the system. Org admin can delete their org's programs.
-	if claims.Role != model.RoleSuperadmin {
-		orgID, _ := h.resolveOrgID(r, claims)
-		if orgID == uuid.Nil && claims.OrganizationID != nil {
-			orgID = *claims.OrganizationID
-		}
-		rsaOrgID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-		if orgID != uuid.Nil && prog.OrganizationID != orgID && prog.OrganizationID != rsaOrgID && orgID != rsaOrgID {
-			httpx.Error(w, http.StatusForbidden, "unauthorized to delete program of another organization")
-			return
-		}
+	if !isStaffOfOrg(claims, prog.OrganizationID) {
+		httpx.Error(w, http.StatusForbidden, "unauthorized to delete program of another organization")
+		return
 	}
 
-	if err := h.programRepo.Delete(r.Context(), programID, uuid.Nil); err != nil {
+	if err := h.programRepo.Delete(r.Context(), programID, prog.OrganizationID); err != nil {
 		if errors.Is(err, repository.ErrProgramNotFound) {
 			httpx.Error(w, http.StatusNotFound, "program not found")
 			return
@@ -1481,6 +1576,10 @@ func (h *AdminHandler) UpdateProgramDetails(w http.ResponseWriter, r *http.Reque
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
 		return
 	}
+	program, ok := loadProgramForStaff(w, r, h.programRepo, id)
+	if !ok {
+		return
+	}
 
 	var req UpdateProgramDetailsRequest
 	if err := httpx.Decode(w, r, &req); err != nil {
@@ -1491,6 +1590,9 @@ func (h *AdminHandler) UpdateProgramDetails(w http.ResponseWriter, r *http.Reque
 	trimmedName := strings.TrimSpace(req.Name)
 	if trimmedName == "" {
 		httpx.Error(w, http.StatusBadRequest, "program name cannot be empty")
+		return
+	}
+	if !h.requireQuestionSetInOrg(w, r, req.QuestionSetID, program.OrganizationID) {
 		return
 	}
 
@@ -1579,6 +1681,10 @@ func (h *AdminHandler) UpdatePipelineConfig(w http.ResponseWriter, r *http.Reque
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
 		return
 	}
+	program, ok := loadProgramForStaff(w, r, h.programRepo, id)
+	if !ok {
+		return
+	}
 
 	var req UpdatePipelineConfigRequest
 	if err := httpx.Decode(w, r, &req); err != nil {
@@ -1595,6 +1701,9 @@ func (h *AdminHandler) UpdatePipelineConfig(w http.ResponseWriter, r *http.Reque
 	}
 	if req.LogicTestPassingScore <= 0 || req.LogicTestPassingScore > 100 {
 		req.LogicTestPassingScore = 70
+	}
+	if !h.requireQuestionSetInOrg(w, r, req.QuestionSetID, program.OrganizationID) {
+		return
 	}
 
 	// 1. Update basic duration and passing score
@@ -1643,6 +1752,9 @@ func (h *AdminHandler) UpdateProgramRubric(w http.ResponseWriter, r *http.Reques
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
 		return
 	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, id); !ok {
+		return
+	}
 
 	var req model.AIInterviewRubric
 	if err := httpx.Decode(w, r, &req); err != nil {
@@ -1669,6 +1781,9 @@ func (h *AdminHandler) UpdateCandidateFlow(w http.ResponseWriter, r *http.Reques
 	id, err := uuid.Parse(idStr)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
+		return
+	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, id); !ok {
 		return
 	}
 
@@ -1707,6 +1822,9 @@ func (h *AdminHandler) UpdateProgramStages(w http.ResponseWriter, r *http.Reques
 	id, err := uuid.Parse(idStr)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
+		return
+	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, id); !ok {
 		return
 	}
 
@@ -1751,6 +1869,9 @@ func (h *AdminHandler) UpdateProgramFormSchema(w http.ResponseWriter, r *http.Re
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
 		return
 	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, id); !ok {
+		return
+	}
 
 	var req model.ApplicationFormSchema
 	if err := httpx.Decode(w, r, &req); err != nil {
@@ -1779,6 +1900,9 @@ func (h *AdminHandler) GetProgramEmailTemplates(w http.ResponseWriter, r *http.R
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
 		return
 	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, id); !ok {
+		return
+	}
 
 	prog, err := h.programRepo.GetByID(r.Context(), id)
 	if err != nil {
@@ -1804,6 +1928,9 @@ func (h *AdminHandler) UpdateProgramEmailTemplates(w http.ResponseWriter, r *htt
 	id, err := uuid.Parse(idStr)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
+		return
+	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, id); !ok {
 		return
 	}
 
@@ -1834,6 +1961,9 @@ func (h *AdminHandler) SendTestProgramEmail(w http.ResponseWriter, r *http.Reque
 	id, err := uuid.Parse(idStr)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
+		return
+	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, id); !ok {
 		return
 	}
 
@@ -1907,6 +2037,9 @@ func (h *AdminHandler) ListProgramMentors(w http.ResponseWriter, r *http.Request
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
 		return
 	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, programID); !ok {
+		return
+	}
 
 	if h.mentorRepo == nil {
 		httpx.JSON(w, http.StatusOK, map[string]any{"mentors": []*model.ProgramMentor{}})
@@ -1932,6 +2065,10 @@ func (h *AdminHandler) AssignProgramMentor(w http.ResponseWriter, r *http.Reques
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
 		return
 	}
+	program, ok := loadProgramForStaff(w, r, h.programRepo, programID)
+	if !ok {
+		return
+	}
 
 	var req AssignMentorRequest
 	if err := httpx.Decode(w, r, &req); err != nil {
@@ -1944,11 +2081,17 @@ func (h *AdminHandler) AssignProgramMentor(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// Verify user exists
+	// Verify user exists. Only superadmins may make someone outside the program's organization its mentor.
 	targetUser, err := h.userRepo.GetByID(r.Context(), userID)
 	if err != nil || targetUser == nil {
 		httpx.Error(w, http.StatusNotFound, "user not found")
 		return
+	}
+	if claims, _ := middleware.GetUser(r.Context()); claims == nil || claims.Role != model.RoleSuperadmin {
+		if targetUser.OrganizationID == nil || *targetUser.OrganizationID != program.OrganizationID {
+			httpx.Error(w, http.StatusNotFound, "user not found")
+			return
+		}
 	}
 
 	if h.mentorRepo == nil {
@@ -1973,6 +2116,9 @@ func (h *AdminHandler) RemoveProgramMentor(w http.ResponseWriter, r *http.Reques
 	programID, err := uuid.Parse(idStr)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
+		return
+	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, programID); !ok {
 		return
 	}
 
@@ -2007,6 +2153,9 @@ func (h *AdminHandler) ListProgramTracks(w http.ResponseWriter, r *http.Request)
 	programID, err := uuid.Parse(idStr)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
+		return
+	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, programID); !ok {
 		return
 	}
 
@@ -2058,6 +2207,10 @@ func (h *AdminHandler) CreateProgramTrack(w http.ResponseWriter, r *http.Request
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
 		return
 	}
+	program, ok := loadProgramForStaff(w, r, h.programRepo, programID)
+	if !ok {
+		return
+	}
 
 	var req CreateTrackRequest
 	if err := httpx.Decode(w, r, &req); err != nil {
@@ -2084,6 +2237,9 @@ func (h *AdminHandler) CreateProgramTrack(w http.ResponseWriter, r *http.Request
 		if parsed, err := uuid.Parse(*req.QuestionSetID); err == nil && parsed != uuid.Nil {
 			qSetUUID = &parsed
 		}
+	}
+	if !h.requireQuestionSetInOrg(w, r, qSetUUID, program.OrganizationID) {
+		return
 	}
 
 	track := &model.Track{
@@ -2119,6 +2275,10 @@ func (h *AdminHandler) UpdateTrack(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "invalid track id")
 		return
 	}
+	_, program, ok := h.loadTrackForStaff(w, r, trackID)
+	if !ok {
+		return
+	}
 
 	var req CreateTrackRequest
 	if err := httpx.Decode(w, r, &req); err != nil {
@@ -2138,6 +2298,9 @@ func (h *AdminHandler) UpdateTrack(w http.ResponseWriter, r *http.Request) {
 		if parsed, err := uuid.Parse(*req.QuestionSetID); err == nil && parsed != uuid.Nil {
 			qSetUUID = &parsed
 		}
+	}
+	if !h.requireQuestionSetInOrg(w, r, qSetUUID, program.OrganizationID) {
+		return
 	}
 
 	track := &model.Track{
@@ -2171,6 +2334,9 @@ func (h *AdminHandler) UpdateTrackRubric(w http.ResponseWriter, r *http.Request)
 		httpx.Error(w, http.StatusBadRequest, "invalid track id")
 		return
 	}
+	if _, _, ok := h.loadTrackForStaff(w, r, trackID); !ok {
+		return
+	}
 
 	var req model.AIInterviewRubric
 	if err := httpx.Decode(w, r, &req); err != nil {
@@ -2194,6 +2360,9 @@ func (h *AdminHandler) DeleteTrack(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "invalid track id")
 		return
 	}
+	if _, _, ok := h.loadTrackForStaff(w, r, trackID); !ok {
+		return
+	}
 
 	if err := h.trackRepo.Delete(r.Context(), trackID); err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "failed to delete track")
@@ -2208,6 +2377,9 @@ func (h *AdminHandler) ListTrackQuestions(w http.ResponseWriter, r *http.Request
 	trackID, err := uuid.Parse(idStr)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid track id")
+		return
+	}
+	if _, _, ok := h.loadTrackForStaff(w, r, trackID); !ok {
 		return
 	}
 
@@ -2231,9 +2403,8 @@ func (h *AdminHandler) SaveTrackQuestions(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	track, err := h.trackRepo.GetByID(r.Context(), trackID)
-	if err != nil {
-		httpx.Error(w, http.StatusNotFound, "track not found")
+	track, _, ok := h.loadTrackForStaff(w, r, trackID)
+	if !ok {
 		return
 	}
 
@@ -2267,6 +2438,9 @@ func (h *AdminHandler) ListProgramQuestions(w http.ResponseWriter, r *http.Reque
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
 		return
 	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, programID); !ok {
+		return
+	}
 
 	questions, err := h.mcqRepo.ListByProgram(r.Context(), programID)
 	if err != nil {
@@ -2289,6 +2463,9 @@ func (h *AdminHandler) SaveProgramQuestions(w http.ResponseWriter, r *http.Reque
 	programID, err := uuid.Parse(idStr)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid program id")
+		return
+	}
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, programID); !ok {
 		return
 	}
 
@@ -2536,13 +2713,21 @@ func (h *AdminHandler) ListQuestionSets(w http.ResponseWriter, r *http.Request) 
 	}
 
 	claims, ok := middleware.GetUser(r.Context())
-	var orgUUID *uuid.UUID
-	if ok && claims != nil && claims.OrganizationID != nil {
-		orgUUID = claims.OrganizationID
+	if !ok || claims == nil {
+		httpx.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
 	}
-
-	// For superadmin, allow filtering by ?org_id= or ?organization_id=
-	if claims != nil && (claims.Role == "superadmin" || claims.OrganizationID == nil) {
+	var orgUUID *uuid.UUID
+	if claims.Role != model.RoleSuperadmin {
+		// Everyone else sees only their own organization's sets
+		orgID, ok := h.callerOrgID(w, r, claims)
+		if !ok {
+			return
+		}
+		orgUUID = &orgID
+	} else {
+		orgUUID = claims.OrganizationID
+		// For superadmin, allow filtering by ?org_id= or ?organization_id=
 		if queryOrg := r.URL.Query().Get("org_id"); queryOrg != "" {
 			if parsed, err := uuid.Parse(queryOrg); err == nil {
 				orgUUID = &parsed
@@ -2574,13 +2759,8 @@ func (h *AdminHandler) GetQuestionSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	set, err := h.questionSetRepo.GetByID(r.Context(), setID)
-	if err != nil {
-		if errors.Is(err, repository.ErrQuestionSetNotFound) {
-			httpx.Error(w, http.StatusNotFound, "question set not found")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "failed to fetch question set")
+	set, ok := h.loadQuestionSetForStaff(w, r, setID)
+	if !ok {
 		return
 	}
 
@@ -2608,36 +2788,43 @@ func (h *AdminHandler) CreateQuestionSet(w http.ResponseWriter, r *http.Request)
 	}
 
 	claims, ok := middleware.GetUser(r.Context())
-	var orgUUID *uuid.UUID
-	if req.OrganizationID != nil && strings.TrimSpace(*req.OrganizationID) != "" {
-		if parsed, err := uuid.Parse(strings.TrimSpace(*req.OrganizationID)); err == nil && parsed != uuid.Nil {
-			if _, err := h.orgRepo.GetByID(r.Context(), parsed); err == nil {
-				orgUUID = &parsed
-			}
-		}
+	if !ok || claims == nil {
+		httpx.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
 	}
-	if orgUUID == nil {
-		if queryOrg := r.URL.Query().Get("org_id"); queryOrg != "" {
-			if parsed, err := uuid.Parse(queryOrg); err == nil && parsed != uuid.Nil {
+	var orgUUID *uuid.UUID
+	if claims.Role == model.RoleSuperadmin {
+		// A superadmin may create the set in any organization
+		if req.OrganizationID != nil && strings.TrimSpace(*req.OrganizationID) != "" {
+			if parsed, err := uuid.Parse(strings.TrimSpace(*req.OrganizationID)); err == nil && parsed != uuid.Nil {
 				if _, err := h.orgRepo.GetByID(r.Context(), parsed); err == nil {
 					orgUUID = &parsed
 				}
 			}
 		}
-	}
-	if orgUUID == nil && ok {
-		resolved, err := h.resolveOrgID(r, claims)
-		if err == nil && resolved != uuid.Nil {
-			orgUUID = &resolved
+		if orgUUID == nil {
+			if queryOrg := r.URL.Query().Get("org_id"); queryOrg != "" {
+				if parsed, err := uuid.Parse(queryOrg); err == nil && parsed != uuid.Nil {
+					if _, err := h.orgRepo.GetByID(r.Context(), parsed); err == nil {
+						orgUUID = &parsed
+					}
+				}
+			}
 		}
 	}
 	if orgUUID == nil {
-		acmeOrg, err := h.orgRepo.GetBySlug(r.Context(), "acme")
-		if err == nil && acmeOrg != nil && acmeOrg.ID != uuid.Nil {
-			orgUUID = &acmeOrg.ID
-		} else {
-			defaultID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-			orgUUID = &defaultID
+		// Everyone else creates sets only in their own organization
+		resolved, ok := h.callerOrgID(w, r, claims)
+		if !ok {
+			return
+		}
+		orgUUID = &resolved
+	}
+	if progUUID != nil && claims.Role != model.RoleSuperadmin {
+		program, err := h.programRepo.GetByID(r.Context(), *progUUID)
+		if err != nil || program == nil || program.OrganizationID != *orgUUID {
+			httpx.Error(w, http.StatusNotFound, "program not found")
+			return
 		}
 	}
 
@@ -2681,6 +2868,10 @@ func (h *AdminHandler) UpdateQuestionSet(w http.ResponseWriter, r *http.Request)
 	setID, err := uuid.Parse(idStr)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid question set id")
+		return
+	}
+
+	if _, ok := h.loadQuestionSetForStaff(w, r, setID); !ok {
 		return
 	}
 
@@ -2740,6 +2931,10 @@ func (h *AdminHandler) DeleteQuestionSet(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if _, ok := h.loadQuestionSetForStaff(w, r, setID); !ok {
+		return
+	}
+
 	if err := h.questionSetRepo.Delete(r.Context(), setID); err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "failed to delete question set")
 		return
@@ -2755,6 +2950,10 @@ func (h *AdminHandler) DuplicateQuestionSet(w http.ResponseWriter, r *http.Reque
 	setID, err := uuid.Parse(idStr)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid question set id")
+		return
+	}
+
+	if _, ok := h.loadQuestionSetForStaff(w, r, setID); !ok {
 		return
 	}
 
@@ -2785,9 +2984,17 @@ func (h *AdminHandler) GetCurrentOrganization(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	targetOrgID, _ := h.resolveOrgID(r, claims)
+	targetOrgID, ok := h.callerOrgID(w, r, claims)
+	if !ok {
+		return
+	}
 	org, err := h.orgRepo.GetByID(r.Context(), targetOrgID)
+	if err != nil && claims.Role != model.RoleSuperadmin {
+		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "organization not found"})
+		return
+	}
 	if err != nil {
+		// Superadmins fall back to the primary organization
 		primaryID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 		if fallbackOrg, fErr := h.orgRepo.GetByID(r.Context(), primaryID); fErr == nil && fallbackOrg != nil {
 			httpx.JSON(w, http.StatusOK, fallbackOrg)
@@ -2811,7 +3018,10 @@ func (h *AdminHandler) UpdateOrganization(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	targetOrgID, _ := h.resolveOrgID(r, claims)
+	targetOrgID, ok := h.callerOrgID(w, r, claims)
+	if !ok {
+		return
+	}
 	var req UpdateOrgRequest
 	if err := httpx.Decode(w, r, &req); err != nil {
 		return
@@ -2870,9 +3080,8 @@ func (h *AdminHandler) ImportQuestionSetCSV(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	qs, err := h.questionSetRepo.GetByID(r.Context(), setID)
-	if err != nil {
-		httpx.Error(w, http.StatusNotFound, "question set not found")
+	qs, ok := h.loadQuestionSetForStaff(w, r, setID)
+	if !ok {
 		return
 	}
 
@@ -2943,36 +3152,32 @@ func (h *AdminHandler) CreateQuestionSetFromCSV(w http.ResponseWriter, r *http.R
 	}
 
 	var orgUUID *uuid.UUID
-	if formOrg := r.FormValue("org_id"); formOrg != "" {
-		if parsed, err := uuid.Parse(formOrg); err == nil && parsed != uuid.Nil {
-			if _, err := h.orgRepo.GetByID(r.Context(), parsed); err == nil {
-				orgUUID = &parsed
-			}
-		}
-	}
-	if orgUUID == nil {
-		if queryOrg := r.URL.Query().Get("org_id"); queryOrg != "" {
-			if parsed, err := uuid.Parse(queryOrg); err == nil && parsed != uuid.Nil {
+	if claims.Role == model.RoleSuperadmin {
+		// A superadmin may import into any organization
+		if formOrg := r.FormValue("org_id"); formOrg != "" {
+			if parsed, err := uuid.Parse(formOrg); err == nil && parsed != uuid.Nil {
 				if _, err := h.orgRepo.GetByID(r.Context(), parsed); err == nil {
 					orgUUID = &parsed
 				}
 			}
 		}
-	}
-	if orgUUID == nil {
-		resolved, err := h.resolveOrgID(r, claims)
-		if err == nil && resolved != uuid.Nil {
-			orgUUID = &resolved
+		if orgUUID == nil {
+			if queryOrg := r.URL.Query().Get("org_id"); queryOrg != "" {
+				if parsed, err := uuid.Parse(queryOrg); err == nil && parsed != uuid.Nil {
+					if _, err := h.orgRepo.GetByID(r.Context(), parsed); err == nil {
+						orgUUID = &parsed
+					}
+				}
+			}
 		}
 	}
 	if orgUUID == nil {
-		acmeOrg, err := h.orgRepo.GetBySlug(r.Context(), "acme")
-		if err == nil && acmeOrg != nil && acmeOrg.ID != uuid.Nil {
-			orgUUID = &acmeOrg.ID
-		} else {
-			fallbackID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-			orgUUID = &fallbackID
+		// Everyone else imports only into their own organization
+		resolved, ok := h.callerOrgID(w, r, claims)
+		if !ok {
+			return
 		}
+		orgUUID = &resolved
 	}
 
 	var reader io.Reader
@@ -3143,7 +3348,7 @@ func (h *AdminHandler) GetTeam(w http.ResponseWriter, r *http.Request) {
 	// Organization team view
 	orgID, err := h.resolveOrgID(r, claims)
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "organization context required: "+err.Error())
+		httpx.Error(w, http.StatusForbidden, "organization context required: "+err.Error())
 		return
 	}
 

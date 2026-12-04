@@ -131,19 +131,26 @@ func (h *MentorHandler) ListFellows(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
+	program, err := h.programRepo.GetByID(ctx, programID)
+	if err != nil || program == nil {
+		httpx.Error(w, http.StatusNotFound, "program not found")
+		return
+	}
+
 	// Verify authorization: must be superadmin, org_admin of program org, or assigned mentor
-	if claims.Role != model.RoleSuperadmin && claims.Role != model.RoleOrgAdmin {
+	switch claims.Role {
+	case model.RoleSuperadmin:
+	case model.RoleOrgAdmin:
+		if !isStaffOfOrg(claims, program.OrganizationID) {
+			httpx.Error(w, http.StatusNotFound, "program not found")
+			return
+		}
+	default:
 		isMentor, err := h.mentorRepo.IsMentorOfProgram(ctx, claims.UserID, programID)
 		if err != nil || !isMentor {
 			httpx.Error(w, http.StatusForbidden, "you are not an assigned mentor for this program")
 			return
 		}
-	}
-
-	program, err := h.programRepo.GetByID(ctx, programID)
-	if err != nil {
-		httpx.Error(w, http.StatusNotFound, "program not found")
-		return
 	}
 
 	applicants, err := h.applicantRepo.ListByProgram(ctx, programID, "")

@@ -241,6 +241,12 @@ func TestAdminHandler_UpdateCandidateFlow_PayloadKeys(t *testing.T) {
 	admH := handler.NewAdminHandler(appRepo, subRepo, mcqRepo, qSetRepo, trackRepo, aiRepo, progRepo, orgRepo, userRepo, nil, "https://fellowhire.kul.to")
 
 	r := chi.NewRouter()
+	adminClaims := &auth.Claims{UserID: uuid.New(), Email: "admin@acme.test", Role: model.RoleOrgAdmin, OrganizationID: &org.ID}
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			next.ServeHTTP(w, req.WithContext(middleware.WithUser(req.Context(), adminClaims)))
+		})
+	})
 	r.Put("/admin/programs/{id}/candidate-flow", admH.UpdateCandidateFlow)
 
 	// Case 1: Payload using key "flow" (as previously sent by frontend)

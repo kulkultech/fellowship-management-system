@@ -9,7 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/kulkul/backend/internal/auth"
 	"github.com/kulkul/backend/internal/handler"
+	"github.com/kulkul/backend/internal/middleware"
 	"github.com/kulkul/backend/internal/model"
 	"github.com/kulkul/backend/internal/repository"
 )
@@ -53,7 +57,9 @@ func TestListApplicantsPaged(t *testing.T) {
 	get := func(query string) map[string]any {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.ListApplicants(rec, httptest.NewRequest(http.MethodGet, "/admin/applicants?program_id="+prog.ID.String()+query, nil))
+		req := httptest.NewRequest(http.MethodGet, "/admin/applicants?program_id="+prog.ID.String()+query, nil)
+		req = req.WithContext(middleware.WithUser(req.Context(), &auth.Claims{UserID: uuid.New(), Role: model.RoleOrgAdmin, OrganizationID: &org.ID}))
+		h.ListApplicants(rec, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: status %d %s", query, rec.Code, rec.Body.String())
 		}

@@ -227,6 +227,8 @@ func TestMentorFlow_EndToEnd(t *testing.T) {
 		rctx := chi.NewRouteContext()
 		rctx.URLParams.Add("id", prog.ID.String())
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+		adminClaims := &auth.Claims{UserID: admin.ID, Email: admin.Email, Role: admin.Role, OrganizationID: &org.ID}
+		req = req.WithContext(middleware.WithUser(req.Context(), adminClaims))
 
 		rec := httptest.NewRecorder()
 		admHandler.AssignProgramMentor(rec, req)
@@ -246,6 +248,7 @@ func TestMentorFlow_EndToEnd(t *testing.T) {
 		rctxRem.URLParams.Add("id", prog.ID.String())
 		rctxRem.URLParams.Add("userId", mentor2.ID.String())
 		reqRem = reqRem.WithContext(context.WithValue(reqRem.Context(), chi.RouteCtxKey, rctxRem))
+		reqRem = reqRem.WithContext(middleware.WithUser(reqRem.Context(), adminClaims))
 
 		recRem := httptest.NewRecorder()
 		admHandler.RemoveProgramMentor(recRem, reqRem)

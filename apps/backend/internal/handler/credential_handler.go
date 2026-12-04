@@ -636,13 +636,9 @@ func (h *CredentialHandler) GenerateOrUpdateCertificate(w http.ResponseWriter, r
 		return
 	}
 
-	// Verify organization ownership
-	claims, _ := middleware.GetUser(r.Context())
-	if claims != nil && claims.Role != "superadmin" {
-		if claims.OrganizationID != nil && *claims.OrganizationID != applicant.OrganizationID {
-			httpx.Error(w, http.StatusForbidden, "unauthorized to manage credentials for this applicant")
-			return
-		}
+	// Only staff of the applicant's organization issue certificates
+	if !requireStaffOfOrg(w, r, applicant.OrganizationID, "applicant") {
+		return
 	}
 
 	var req GenerateCertificateRequest
@@ -812,12 +808,8 @@ func (h *CredentialHandler) SendCertificateEmail(w http.ResponseWriter, r *http.
 		return
 	}
 
-	claims, _ := middleware.GetUser(r.Context())
-	if claims != nil && claims.Role != "superadmin" {
-		if claims.OrganizationID != nil && *claims.OrganizationID != cert.OrganizationID {
-			httpx.Error(w, http.StatusForbidden, "unauthorized to email this certificate")
-			return
-		}
+	if !requireStaffOfOrg(w, r, cert.OrganizationID, "certificate") {
+		return
 	}
 
 	if h.emailSvc == nil {
@@ -862,6 +854,10 @@ func (h *CredentialHandler) ListProgramCertificates(w http.ResponseWriter, r *ht
 		return
 	}
 
+	if _, ok := loadProgramForStaff(w, r, h.programRepo, programID); !ok {
+		return
+	}
+
 	list, err := h.credentialRepo.ListCertificatesByProgram(r.Context(), programID)
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "failed to list certificates")
@@ -888,6 +884,10 @@ func (h *CredentialHandler) GetApplicantCredentials(w http.ResponseWriter, r *ht
 	applicant, err := h.applicantRepo.GetByID(r.Context(), applicantID)
 	if err != nil || applicant == nil {
 		httpx.Error(w, http.StatusNotFound, "applicant not found")
+		return
+	}
+	// Staff of the applicant's organization only; fellows read their own through /candidate/my-credentials
+	if !requireStaffOfOrg(w, r, applicant.OrganizationID, "applicant") {
 		return
 	}
 

@@ -971,6 +971,9 @@ func (r *ProgramRepository) ListByOrg(ctx context.Context, orgID uuid.UUID) ([]m
 		var list []model.Program
 		seen := make(map[string]bool)
 		for _, p := range r.memPrograms {
+			if p.OrganizationID != orgID {
+				continue
+			}
 			if !seen[p.Slug] {
 				seen[p.Slug] = true
 				if len(p.ApplicationStages) == 0 {
@@ -1109,6 +1112,8 @@ func (r *ProgramRepository) ListAll(ctx context.Context) ([]model.Program, error
 	return list, rows.Err()
 }
 
+// Delete removes a program. With a non-nil orgID it only deletes the program if it belongs to
+// that organization; uuid.Nil skips the check, so callers must have authorized the delete already.
 func (r *ProgramRepository) Delete(ctx context.Context, id uuid.UUID, orgID uuid.UUID) error {
 	if r.pool == nil {
 		r.mu.Lock()
@@ -1116,7 +1121,7 @@ func (r *ProgramRepository) Delete(ctx context.Context, id uuid.UUID, orgID uuid
 		found := false
 		for key, p := range r.memPrograms {
 			if p.ID == id {
-				if orgID == uuid.Nil || p.OrganizationID == orgID || p.OrganizationID == uuid.MustParse("00000000-0000-0000-0000-000000000001") {
+				if orgID == uuid.Nil || p.OrganizationID == orgID {
 					delete(r.memPrograms, key)
 					found = true
 				}
@@ -1132,7 +1137,7 @@ func (r *ProgramRepository) Delete(ctx context.Context, id uuid.UUID, orgID uuid
 	var args []any
 	args = append(args, id)
 	if orgID != uuid.Nil {
-		query += ` AND (organization_id = $2 OR organization_id = '00000000-0000-0000-0000-000000000001'::uuid)`
+		query += ` AND organization_id = $2`
 		args = append(args, orgID)
 	}
 	tag, err := r.pool.Exec(ctx, query, args...)

@@ -84,7 +84,12 @@ func TestListSubmissionsPaged(t *testing.T) {
 	assignRepo := repository.NewAssignmentRepository(nil, repository.NewApplicantRepository(nil), repository.NewUserRepository(nil))
 	h := handler.NewAssignmentHandler(assignRepo, repository.NewProgramRepository(nil),
 		repository.NewApplicantRepository(nil), nil, repository.NewUserRepository(nil))
-	programID, assignmentID := uuid.New(), uuid.New()
+	programID := uuid.New()
+	assignment, err := assignRepo.CreateAssignment(ctx, &model.ProgramAssignment{ProgramID: programID, Title: "Homework", Status: model.AssignmentStatusPublished})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assignmentID := assignment.ID
 	for i := 0; i < 7; i++ {
 		status := model.AssignmentSubmissionSubmitted
 		if i < 3 {

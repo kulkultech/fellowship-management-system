@@ -47,23 +47,64 @@ func NewAssignmentHandler(
 	}
 }
 
+// canManageAssignments allows superadmins, admins and reviewers of the program's organization, and
+// mentors assigned to the program.
 func (h *AssignmentHandler) canManageAssignments(r *http.Request, programID uuid.UUID) bool {
 	claims, ok := middleware.GetUser(r.Context())
 	if !ok || claims == nil {
 		return false
 	}
-	if claims.Role == model.RoleSuperadmin || claims.Role == model.RoleOrgAdmin || claims.Role == model.RoleReviewer {
+	switch claims.Role {
+	case model.RoleSuperadmin:
 		return true
-	}
-	if claims.Role == model.RoleMentor {
+	case model.RoleOrgAdmin, model.RoleReviewer:
+		if h.programRepo == nil {
+			return false
+		}
+		program, err := h.programRepo.GetByID(r.Context(), programID)
+		return err == nil && program != nil && isStaffOfOrg(claims, program.OrganizationID)
+	case model.RoleMentor:
 		if h.mentorRepo != nil {
 			isAssigned, err := h.mentorRepo.IsMentorOfProgram(r.Context(), claims.UserID, programID)
-			if err == nil && isAssigned {
-				return true
-			}
+			return err == nil && isAssigned
 		}
 	}
 	return false
+}
+
+// loadProgramAssignment loads the {assignmentId} assignment and answers 404 unless it belongs to
+// programID, so a program's staff can't reach another program's assignments through their own
+// program's URL.
+func (h *AssignmentHandler) loadProgramAssignment(w http.ResponseWriter, r *http.Request, programID, assignmentID uuid.UUID) (*model.ProgramAssignment, bool) {
+	assignment, err := h.assignmentRepo.GetAssignmentByID(r.Context(), assignmentID)
+	if err != nil && !errors.Is(err, repository.ErrAssignmentNotFound) {
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
+		return nil, false
+	}
+	if err != nil || assignment == nil || assignment.ProgramID != programID {
+		httpx.Error(w, http.StatusNotFound, "assignment not found")
+		return nil, false
+	}
+	return assignment, true
+}
+
+// fellowApplication is the caller's application through which they are a fellow of the program
+// (admitted, graduated or invited into the program room), or nil.
+func (h *AssignmentHandler) fellowApplication(r *http.Request, programID uuid.UUID) *model.Applicant {
+	claims, ok := middleware.GetUser(r.Context())
+	if !ok || claims == nil || claims.Email == "" || h.applicantRepo == nil {
+		return nil
+	}
+	apps, err := h.applicantRepo.ListByEmail(r.Context(), claims.Email)
+	if err != nil {
+		return nil
+	}
+	for i := range apps {
+		if apps[i].ProgramID == programID && isProgramFellow(apps[i]) {
+			return &apps[i]
+		}
+	}
+	return nil
 }
 
 // ListAssignments handles GET /api/v1/programs/{programId}/assignments
@@ -242,6 +283,11 @@ func assignmentFellowStats(assignments []*model.ProgramAssignment) map[string]an
 
 // GetAssignment handles GET /api/v1/programs/{programId}/assignments/{assignmentId}
 func (h *AssignmentHandler) GetAssignment(w http.ResponseWriter, r *http.Request) {
+	programID, err := uuid.Parse(chi.URLParam(r, "programId"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid program id")
+		return
+	}
 	assignmentIDStr := chi.URLParam(r, "assignmentId")
 	assignmentID, err := uuid.Parse(assignmentIDStr)
 	if err != nil {
@@ -249,18 +295,15 @@ func (h *AssignmentHandler) GetAssignment(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	assignment, err := h.assignmentRepo.GetAssignmentByID(r.Context(), assignmentID)
-	if err != nil {
-		if errors.Is(err, repository.ErrAssignmentNotFound) {
-			httpx.Error(w, http.StatusNotFound, "assignment not found")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, err.Error())
+	assignment, ok := h.loadProgramAssignment(w, r, programID, assignmentID)
+	if !ok {
 		return
 	}
 
-	// Drafts are hidden from everyone who can't edit them
-	if assignment.Status == model.AssignmentStatusDraft && !h.canManageAssignments(r, assignment.ProgramID) {
+	// Staff of the program see every assignment; its fellows only published ones. Drafts and other
+	// programs' assignments look the same as ones that don't exist.
+	if !h.canManageAssignments(r, programID) &&
+		(assignment.Status == model.AssignmentStatusDraft || h.fellowApplication(r, programID) == nil) {
 		httpx.Error(w, http.StatusNotFound, "assignment not found")
 		return
 	}
@@ -413,13 +456,8 @@ func (h *AssignmentHandler) UpdateAssignment(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	existing, err := h.assignmentRepo.GetAssignmentByID(r.Context(), assignmentID)
-	if err != nil {
-		if errors.Is(err, repository.ErrAssignmentNotFound) {
-			httpx.Error(w, http.StatusNotFound, "assignment not found")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, err.Error())
+	existing, ok := h.loadProgramAssignment(w, r, programID, assignmentID)
+	if !ok {
 		return
 	}
 
@@ -502,6 +540,9 @@ func (h *AssignmentHandler) DeleteAssignment(w http.ResponseWriter, r *http.Requ
 		httpx.Error(w, http.StatusForbidden, "you do not have permission to delete assignments for this program")
 		return
 	}
+	if _, ok := h.loadProgramAssignment(w, r, programID, assignmentID); !ok {
+		return
+	}
 
 	if err := h.assignmentRepo.DeleteAssignment(r.Context(), assignmentID); err != nil {
 		if errors.Is(err, repository.ErrAssignmentNotFound) {
@@ -535,6 +576,9 @@ func (h *AssignmentHandler) ListSubmissions(w http.ResponseWriter, r *http.Reque
 
 	if !h.canManageAssignments(r, programID) {
 		httpx.Error(w, http.StatusForbidden, "you do not have permission to view submissions for this program")
+		return
+	}
+	if _, ok := h.loadProgramAssignment(w, r, programID, assignmentID); !ok {
 		return
 	}
 
@@ -712,6 +756,12 @@ func (h *AssignmentHandler) GradeSubmission(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	assignmentID, err := uuid.Parse(chi.URLParam(r, "assignmentId"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid assignment id")
+		return
+	}
+
 	submissionIDStr := chi.URLParam(r, "submissionId")
 	submissionID, err := uuid.Parse(submissionIDStr)
 	if err != nil {
@@ -721,6 +771,26 @@ func (h *AssignmentHandler) GradeSubmission(w http.ResponseWriter, r *http.Reque
 
 	if !h.canManageAssignments(r, programID) {
 		httpx.Error(w, http.StatusForbidden, "you do not have permission to grade submissions for this program")
+		return
+	}
+	if _, ok := h.loadProgramAssignment(w, r, programID, assignmentID); !ok {
+		return
+	}
+	// The submission must be one of this assignment's
+	subs, err := h.assignmentRepo.ListSubmissions(r.Context(), assignmentID)
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	found := false
+	for _, s := range subs {
+		if s.ID == submissionID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		httpx.Error(w, http.StatusNotFound, "submission record not found")
 		return
 	}
 
