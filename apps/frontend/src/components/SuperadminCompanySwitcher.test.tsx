@@ -5,15 +5,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { SuperadminCompanySwitcher } from './SuperadminCompanySwitcher';
 import type { Organization, User } from '@/services/types';
+import { KULKUL_ORG_ID } from '@/utils/superadminCompany';
 
 const companies = [
   { id: 'org-badge', name: 'Badge Test (internal)', slug: 'badge-test' },
   { id: 'org-lit', name: 'LIT Scholarship', slug: 'lit' },
 ] as Organization[];
 
-const render = (props: React.ComponentProps<typeof SuperadminCompanySwitcher>) => {
+const render = (props: React.ComponentProps<typeof SuperadminCompanySwitcher>, list: Organization[] = companies) => {
   const client = new QueryClient();
-  client.setQueryData(['superadmin-companies'], companies);
+  client.setQueryData(['superadmin-companies'], list);
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -47,5 +48,16 @@ describe('SuperadminCompanySwitcher', () => {
 
   it('falls back to the superadmin’s own organization when none is given', () => {
     expect(render({})).toContain('Badge Test (internal)');
+  });
+
+  it('defaults to Kulkul, not the first company in the list, before any company was opened', () => {
+    const withKulkul = [
+      { id: 'org-spam', name: 'eejJufLAUYGTvdLL', slug: 'eejjuflauygtvdll' },
+      ...companies,
+      { id: KULKUL_ORG_ID, name: 'Kulkul Technology', slug: 'kulkul' },
+    ] as Organization[];
+    const html = render({}, withKulkul);
+    expect(html).toContain('Kulkul Technology');
+    expect(html).not.toContain('eejJufLAUYGTvdLL');
   });
 });

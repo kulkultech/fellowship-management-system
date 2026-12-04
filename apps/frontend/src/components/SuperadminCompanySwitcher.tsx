@@ -16,6 +16,7 @@ import {
   Menu,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { KULKUL_ORG_ID, defaultSuperadminCompany, forgetSuperadminCompany } from '@/utils/superadminCompany';
 
 interface SuperadminCompanySwitcherProps {
   variant?: 'header' | 'banner' | 'compact';
@@ -80,12 +81,22 @@ export const SuperadminCompanySwitcher: React.FC<SuperadminCompanySwitcherProps>
     };
   }, [isOpen]);
 
-  // Find active company object
+  // Find active company object. Without one in view, it is the last company opened, then Kulkul.
+  const rememberedOrgId = defaultSuperadminCompany();
   const activeCompany = currentOrgId
     ? companies.find((c) => c.id === currentOrgId)
     : (activeOrgSlug ? companies.find((c) => c.slug === activeOrgSlug) : null) ||
+      companies.find((c) => c.id === rememberedOrgId) ||
+      companies.find((c) => c.id === KULKUL_ORG_ID) ||
       companies.find((c) => c.id === user?.organization_id || c.id === user?.organization?.id) ||
       (companies.length > 0 ? companies[0] : null);
+
+  // A remembered company that was deleted stops being the default
+  useEffect(() => {
+    if (companies.length > 0 && !companies.some((c) => c.id === rememberedOrgId)) {
+      forgetSuperadminCompany(rememberedOrgId);
+    }
+  }, [companies, rememberedOrgId]);
 
   // A known organization ID names the workspace being viewed, over any fallback name
   const displayCompanyName =
@@ -130,8 +141,8 @@ export const SuperadminCompanySwitcher: React.FC<SuperadminCompanySwitcherProps>
     setIsOpen(false);
     setSearchFilter('');
     invalidateAllOrgData();
-    toast.success('Switched to primary organization workspace');
-    navigate('/admin/dashboard');
+    toast.success('Switched to Kulkul workspace');
+    navigate(`/admin/dashboard?org_id=${KULKUL_ORG_ID}`);
   };
 
   return (
@@ -343,9 +354,9 @@ export const SuperadminCompanySwitcher: React.FC<SuperadminCompanySwitcherProps>
               type="button"
               onClick={handleSelectDefaultCompany}
               className="btn btn-sm btn-ghost"
-              title="Switch back to primary organization default"
+              title="Switch to the Kulkul workspace"
             >
-              Primary Workspace
+              Kulkul Workspace
             </button>
 
             <button

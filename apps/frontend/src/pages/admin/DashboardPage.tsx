@@ -172,6 +172,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { closeOnBackdropClick } from '@/utils/backdropClose';
+import { defaultSuperadminCompany, rememberSuperadminCompany } from '@/utils/superadminCompany';
 
 const toDateTimeLocalValue = (dateStr?: string | null): string => {
   if (!dateStr) return '';
@@ -238,11 +239,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultView }) => 
     }
   }, [user, navigate]);
 
-  // Guard: Superadmin without an impersonated org_id should land on superadmin console
+  // A superadmin always works in one company: the one in the address, remembered for next time.
+  // Without one, open the last company they used, or Kulkul.
   useEffect(() => {
-    if (user && user.role === 'superadmin' && !impersonatedOrgId) {
-      navigate('/superadmin/dashboard', { replace: true });
+    if (!user || user.role !== 'superadmin') return;
+    if (impersonatedOrgId) {
+      rememberSuperadminCompany(impersonatedOrgId);
+      return;
     }
+    const next = new URLSearchParams(window.location.search);
+    next.set('org_id', defaultSuperadminCompany());
+    navigate(`${window.location.pathname}?${next.toString()}`, { replace: true });
   }, [user, impersonatedOrgId, navigate]);
 
   // The open view, program and candidate live in the address, so Back and Forward step through them
