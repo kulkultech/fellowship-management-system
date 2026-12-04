@@ -19,6 +19,9 @@ type Config struct {
 	CORSAllowedOrigins []string
 	MetricsToken       string
 	CookieSecure       bool
+	// AIInterviewDemo serves the shared demo interview rooms (tokens "demo" and "demo-interview-token").
+	// Off in production unless AI_INTERVIEW_DEMO=true.
+	AIInterviewDemo bool
 	CookieDomain       string
 	GoogleOAuth        OAuthConfig
 	GoogleCalendar     GoogleCalendarConfig
@@ -195,6 +198,7 @@ func Load() (*Config, error) {
 	if cfg.AppEnv == "production" {
 		cfg.CookieSecure = true
 	}
+	cfg.AIInterviewDemo = getBool("AI_INTERVIEW_DEMO", cfg.AppEnv != "production")
 
 	if err := cfg.validate(); err != nil {
 		return nil, err

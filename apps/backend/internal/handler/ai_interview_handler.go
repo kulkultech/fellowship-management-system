@@ -33,6 +33,31 @@ type AIInterviewHandler struct {
 	storage         storage.Storage
 	demoSessions    map[string]*model.AIInterview
 	demoMu          sync.RWMutex
+	demoEnabled     bool
+}
+
+// SetDemoEnabled turns the shared demo interview rooms on or off. They are off until this is called.
+func (h *AIInterviewHandler) SetDemoEnabled(on bool) { h.demoEnabled = on }
+
+// looksLikeDemoToken reports whether token has the shape of a demo interview link. Real invite tokens are hex.
+func looksLikeDemoToken(token string) bool {
+	return token == "demo" || token == "demo-interview-token" || strings.HasPrefix(token, "demo-")
+}
+
+// isDemoToken reports whether token opens a demo room. Only the two fixed rooms are served: any other
+// demo-shaped token would create a new applicant and interview, so anyone could mint unlimited AI sessions.
+func (h *AIInterviewHandler) isDemoToken(token string) bool {
+	return h.demoEnabled && (token == "demo" || token == "demo-interview-token")
+}
+
+// rejectBlockedDemo writes 404 and returns true for a demo-shaped token that is not served, even when an
+// older demo interview with that token is still in the database.
+func (h *AIInterviewHandler) rejectBlockedDemo(w http.ResponseWriter, token string) bool {
+	if looksLikeDemoToken(token) && !h.isDemoToken(token) {
+		httpx.Error(w, http.StatusNotFound, "interview not found")
+		return true
+	}
+	return false
 }
 
 func NewAIInterviewHandler(
@@ -150,7 +175,10 @@ func (h *AIInterviewHandler) getOrCreateDemoSession(ctx context.Context, token s
 
 func (h *AIInterviewHandler) GetSession(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "inviteToken")
-	isDemo := token == "demo" || token == "demo-interview-token" || strings.HasPrefix(token, "demo-")
+	if h.rejectBlockedDemo(w, token) {
+		return
+	}
+	isDemo := h.isDemoToken(token)
 	shouldReset := r.URL.Query().Get("reset") == "true" || r.URL.Query().Get("reset") == "1"
 
 	aiSession, err := h.aiInterviewRepo.GetByToken(r.Context(), token)
@@ -289,7 +317,10 @@ type SendMessageResponse struct {
 
 func (h *AIInterviewHandler) SendMessage(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "inviteToken")
-	isDemo := token == "demo" || token == "demo-interview-token" || strings.HasPrefix(token, "demo-")
+	if h.rejectBlockedDemo(w, token) {
+		return
+	}
+	isDemo := h.isDemoToken(token)
 
 	aiSession, err := h.aiInterviewRepo.GetByToken(r.Context(), token)
 	if err != nil {
@@ -557,7 +588,10 @@ type PresignRecordingUploadResponse struct {
 
 func (h *AIInterviewHandler) PresignRecordingUpload(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "inviteToken")
-	isDemo := token == "demo" || token == "demo-interview-token" || strings.HasPrefix(token, "demo-")
+	if h.rejectBlockedDemo(w, token) {
+		return
+	}
+	isDemo := h.isDemoToken(token)
 
 	aiSession, err := h.aiInterviewRepo.GetByToken(r.Context(), token)
 	if err != nil || aiSession == nil {
@@ -630,7 +664,10 @@ type UploadRecordingResponse struct {
 
 func (h *AIInterviewHandler) UploadRecording(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "inviteToken")
-	isDemo := token == "demo" || token == "demo-interview-token" || strings.HasPrefix(token, "demo-")
+	if h.rejectBlockedDemo(w, token) {
+		return
+	}
+	isDemo := h.isDemoToken(token)
 
 	aiSession, err := h.aiInterviewRepo.GetByToken(r.Context(), token)
 	if err != nil || aiSession == nil {
@@ -785,7 +822,10 @@ func (h *AIInterviewHandler) UploadRecording(w http.ResponseWriter, r *http.Requ
 func (h *AIInterviewHandler) ResetSession(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "inviteToken")
 
-	isDemo := token == "demo" || token == "demo-interview-token" || strings.HasPrefix(token, "demo-")
+	if h.rejectBlockedDemo(w, token) {
+		return
+	}
+	isDemo := h.isDemoToken(token)
 
 	if isDemo {
 		h.demoMu.Lock()
@@ -835,11 +875,66 @@ type SynthesizeSpeechRequest struct {
 	Speaker string `json:"speaker,omitempty"`
 }
 
+const (
+	// maxTTSRequestBytes bounds the JSON body of a speech request; the evaluator speaks at most 2000 characters.
+	maxTTSRequestBytes = 16 << 10
+	// maxTranscribeBytes bounds an uploaded answer clip; the live chunks the interview page sends are far smaller.
+	maxTranscribeBytes = 25 << 20
+)
+
+// ttsSpeakers are the interviewer voices the interview page offers. The speaker is part of the audio cache
+// key, so accepting any value would let a caller write a new cache file per request.
+var ttsSpeakers = map[string]bool{"luna": true, "orion": true}
+
+// requireInterview writes an error and returns false unless token belongs to an interview session, real or
+// demo. It never creates a session: the interview page loads the session before it asks for speech.
+func (h *AIInterviewHandler) requireInterview(w http.ResponseWriter, r *http.Request, token string) bool {
+	if token == "" {
+		httpx.Error(w, http.StatusNotFound, "interview not found")
+		return false
+	}
+	if h.rejectBlockedDemo(w, token) {
+		return false
+	}
+	aiSession, err := h.aiInterviewRepo.GetByToken(r.Context(), token)
+	if err == nil && aiSession != nil {
+		return true
+	}
+	if err != nil && !errors.Is(err, repository.ErrAIInterviewNotFound) {
+		slog.Error("look up interview for voice request", slog.Any("error", err))
+		httpx.Error(w, http.StatusInternalServerError, "failed to load interview")
+		return false
+	}
+	h.demoMu.RLock()
+	demo := h.demoSessions[token]
+	h.demoMu.RUnlock()
+	if demo != nil {
+		return true
+	}
+	httpx.Error(w, http.StatusNotFound, "interview not found")
+	return false
+}
+
 // SynthesizeSpeech streams realistic speech audio synthesized by Cloudflare Workers AI TTS.
 func (h *AIInterviewHandler) SynthesizeSpeech(w http.ResponseWriter, r *http.Request) {
+	if h.aiEvaluator == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "AI evaluator not configured")
+		return
+	}
+	if !h.requireInterview(w, r, chi.URLParam(r, "inviteToken")) {
+		return
+	}
+
 	var req SynthesizeSpeechRequest
 	if r.Method == http.MethodPost && r.Body != nil {
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		r.Body = http.MaxBytesReader(w, r.Body, maxTTSRequestBytes)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				httpx.Error(w, http.StatusRequestEntityTooLarge, "request body too large")
+				return
+			}
+		}
 	}
 
 	if req.Text == "" {
@@ -851,10 +946,18 @@ func (h *AIInterviewHandler) SynthesizeSpeech(w http.ResponseWriter, r *http.Req
 		httpx.Error(w, http.StatusBadRequest, "text parameter is required")
 		return
 	}
+	if req.Speaker == "" {
+		req.Speaker = "luna"
+	}
+	if !ttsSpeakers[req.Speaker] {
+		httpx.Error(w, http.StatusBadRequest, "unknown speaker")
+		return
+	}
 
 	audioData, contentType, err := h.aiEvaluator.SynthesizeSpeech(r.Context(), req.Text, req.Speaker)
 	if err != nil {
-		httpx.Error(w, http.StatusBadGateway, fmt.Sprintf("speech synthesis failed: %v", err))
+		slog.Error("speech synthesis failed", slog.Any("error", err))
+		httpx.Error(w, http.StatusBadGateway, "speech synthesis failed")
 		return
 	}
 
@@ -872,14 +975,25 @@ func (h *AIInterviewHandler) TranscribeSpeech(w http.ResponseWriter, r *http.Req
 		httpx.Error(w, http.StatusServiceUnavailable, "AI evaluator not configured")
 		return
 	}
+	if !h.requireInterview(w, r, chi.URLParam(r, "inviteToken")) {
+		return
+	}
 
 	var audioData []byte
 	var mimeType string
 	var err error
 
+	// Multipart framing adds a little to the clip itself
+	r.Body = http.MaxBytesReader(w, r.Body, maxTranscribeBytes+(1<<20))
+	var tooLarge *http.MaxBytesError
+
 	contentType := r.Header.Get("Content-Type")
 	if strings.HasPrefix(contentType, "multipart/form-data") {
-		if err := r.ParseMultipartForm(25 << 20); err != nil {
+		if err := r.ParseMultipartForm(maxTranscribeBytes); err != nil {
+			if errors.As(err, &tooLarge) {
+				httpx.Error(w, http.StatusRequestEntityTooLarge, "audio too large")
+				return
+			}
 			httpx.Error(w, http.StatusBadRequest, "failed to parse multipart form")
 			return
 		}
@@ -899,6 +1013,10 @@ func (h *AIInterviewHandler) TranscribeSpeech(w http.ResponseWriter, r *http.Req
 		mimeType = contentType
 		audioData, err = io.ReadAll(r.Body)
 		if err != nil {
+			if errors.As(err, &tooLarge) {
+				httpx.Error(w, http.StatusRequestEntityTooLarge, "audio too large")
+				return
+			}
 			httpx.Error(w, http.StatusBadRequest, "failed to read audio body")
 			return
 		}
@@ -911,7 +1029,8 @@ func (h *AIInterviewHandler) TranscribeSpeech(w http.ResponseWriter, r *http.Req
 
 	text, err := h.aiEvaluator.TranscribeAudio(r.Context(), audioData, mimeType)
 	if err != nil {
-		httpx.Error(w, http.StatusBadGateway, fmt.Sprintf("transcription failed: %v", err))
+		slog.Error("transcription failed", slog.Any("error", err))
+		httpx.Error(w, http.StatusBadGateway, "transcription failed")
 		return
 	}
 

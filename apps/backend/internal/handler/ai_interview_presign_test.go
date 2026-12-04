@@ -28,6 +28,7 @@ func TestAIInterviewHandler_PresignRecordingUpload_FallbackAndDirect(t *testing.
 
 	evaluator := ai.NewCloudflareEvaluator(config.CloudflareConfig{}, slog.Default())
 	hLocal := handler.NewAIInterviewHandler(aiRepo, appRepo, progRepo, trackRepo, evaluator, localStorage)
+	hLocal.SetDemoEnabled(true) // these tests use the demo room
 
 	// 1. Test fallback when using local storage
 	reqBody := handler.PresignRecordingUploadRequest{
@@ -96,6 +97,7 @@ func TestAIInterviewHandler_PresignRecordingUpload_FallbackAndDirect(t *testing.
 	}
 
 	hR2 := handler.NewAIInterviewHandler(aiRepo, appRepo, progRepo, trackRepo, evaluator, r2Store)
+	hR2.SetDemoEnabled(true) // these tests use the demo room
 
 	rR2 := httptest.NewRequest(http.MethodPost, "/interviews/demo/presign-recording", bytes.NewReader(bodyBytes))
 	rR2.Header.Set("Content-Type", "application/json")
@@ -141,6 +143,7 @@ func TestAIInterviewHandler_UploadRecording_DirectR2Confirmation(t *testing.T) {
 
 	evaluator := ai.NewCloudflareEvaluator(config.CloudflareConfig{}, slog.Default())
 	h := handler.NewAIInterviewHandler(aiRepo, appRepo, progRepo, trackRepo, evaluator, localStorage)
+	h.SetDemoEnabled(true) // these tests use the demo room
 
 	// Simulate frontend confirming direct upload to R2
 	r2FileURL := "https://media.fellowhire.kul.to/recordings/demo_session_recording.webm"

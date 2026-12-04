@@ -11,7 +11,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
-	"github.com/go-chi/httprate"
 	"github.com/getsentry/sentry-go"
 	sentryhttp "github.com/getsentry/sentry-go/http"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -72,6 +71,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handl
 	programHandler := handler.NewProgramHandler(orgRepo, programRepo, trackRepo, mcqRepo, applicantRepo, submissionRepo, aiInterviewRepo, userRepo, emailSvc, cfg.SES.FrontendURL)
 	testHandler := handler.NewTestHandler(submissionRepo, mcqRepo, questionSetRepo, programRepo, trackRepo, applicantRepo, aiInterviewRepo, orgRepo, emailSvc, cfg.SES.FrontendURL)
 	aiInterviewHandler := handler.NewAIInterviewHandler(aiInterviewRepo, applicantRepo, programRepo, trackRepo, aiEvaluator, store)
+	aiInterviewHandler.SetDemoEnabled(cfg.AIInterviewDemo)
 	uploadHandler := handler.NewUploadHandler(store, logger)
 	adminHandler := handler.NewAdminHandler(applicantRepo, submissionRepo, mcqRepo, questionSetRepo, trackRepo, aiInterviewRepo, programRepo, orgRepo, userRepo, emailSvc, cfg.SES.FrontendURL)
 	adminHandler.SetInvitationRepo(invitationRepo)
@@ -236,7 +236,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handl
 
 		// Public Auth, Candidate/Company Registration & Activation
 		api.Route("/auth", func(a chi.Router) {
-			a.Use(httprate.LimitByIP(30, time.Minute))
+			a.Use(middleware.LimitByClientIP(30, time.Minute))
 			a.Post("/register-candidate", authHandler.RegisterCandidate)
 			a.Post("/register-company", authHandler.RegisterCompany)
 			a.Post("/activate", authHandler.ActivateAccount)
@@ -274,16 +274,25 @@ func New(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handl
 		})
 
 		// Candidate Funnel: AI Interview Room
+		// Interview routes are public: the invite token is the only credential. Each interview has its own
+		// limits, sized above what the interview page sends: the session on load and on window focus, one
+		// message per answer, a reset when the candidate enters the room, one recording upload at the end,
+		// speech once per AI reply (up to 3 tries), and a live transcription chunk about every 2 seconds while
+		// the candidate speaks. Messages, speech and transcription cost Cloudflare Workers AI usage. Limits
+		// are per interview rather than per IP because candidates may share one address, such as a campus lab;
+		// the per-IP cap only stops floods of requests with made-up tokens.
 		api.Route("/interviews", func(ai chi.Router) {
-			ai.Post("/tts", aiInterviewHandler.SynthesizeSpeech)
-			ai.Post("/transcribe", aiInterviewHandler.TranscribeSpeech)
-			ai.Get("/{inviteToken}", aiInterviewHandler.GetSession)
-			ai.Post("/{inviteToken}/message", aiInterviewHandler.SendMessage)
-			ai.Post("/{inviteToken}/presign-recording", aiInterviewHandler.PresignRecordingUpload)
-			ai.Post("/{inviteToken}/recording", aiInterviewHandler.UploadRecording)
-			ai.Post("/{inviteToken}/reset", aiInterviewHandler.ResetSession)
-			ai.Post("/{inviteToken}/tts", aiInterviewHandler.SynthesizeSpeech)
-			ai.Post("/{inviteToken}/transcribe", aiInterviewHandler.TranscribeSpeech)
+			ai.Use(middleware.LimitByClientIP(600, time.Minute))
+			perInterview := func(n int) func(http.Handler) http.Handler {
+				return middleware.LimitPerURLParam("inviteToken", n, time.Minute)
+			}
+			ai.With(perInterview(60)).Get("/{inviteToken}", aiInterviewHandler.GetSession)
+			ai.With(perInterview(20)).Post("/{inviteToken}/message", aiInterviewHandler.SendMessage)
+			ai.With(perInterview(10)).Post("/{inviteToken}/presign-recording", aiInterviewHandler.PresignRecordingUpload)
+			ai.With(perInterview(10)).Post("/{inviteToken}/recording", aiInterviewHandler.UploadRecording)
+			ai.With(perInterview(10)).Post("/{inviteToken}/reset", aiInterviewHandler.ResetSession)
+			ai.With(perInterview(30)).Post("/{inviteToken}/tts", aiInterviewHandler.SynthesizeSpeech)
+			ai.With(perInterview(90)).Post("/{inviteToken}/transcribe", aiInterviewHandler.TranscribeSpeech)
 		})
 
 
@@ -496,7 +505,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handl
 
 	// Direct API prefix aliases for ingress / OAuth compatibility (/api/auth/...)
 	r.Route("/api/auth", func(a chi.Router) {
-		a.Use(httprate.LimitByIP(30, time.Minute))
+		a.Use(middleware.LimitByClientIP(30, time.Minute))
 		a.Get("/oauth/google", oauthHandler.Start)
 		a.Get("/oauth/google/callback", oauthHandler.Callback)
 		a.Get("/google", oauthHandler.Start)

@@ -696,7 +696,8 @@ export const InterviewPage: React.FC = () => {
     ];
   }, [rubric]);
 
-  const isDemo = inviteToken === 'demo' || inviteToken === 'demo-interview-token' || inviteToken?.startsWith('demo-');
+  // The backend serves only these two shared demo rooms, and only where demo mode is on (off in production)
+  const isDemo = inviteToken === 'demo' || inviteToken === 'demo-interview-token';
   const [isResetting, setIsResetting] = useState(false);
 
   const handleResetDemo = async () => {
@@ -1551,7 +1552,8 @@ export const InterviewPage: React.FC = () => {
       .replace(/[\*#_`]/g, '')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!cleanText) return null;
+    // Speech is only served for a known interview, so there is nothing to fetch without its token
+    if (!cleanText || !inviteToken) return null;
 
     const cacheKey = `${speaker}:${cleanText}`;
     if (decodedBufferCacheRef.current.has(cacheKey)) {
@@ -1566,7 +1568,7 @@ export const InterviewPage: React.FC = () => {
 
     const promise = (async () => {
       const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/+$/, '');
-      const endpoint = inviteToken ? `${apiBase}/interviews/${inviteToken}/tts` : `${apiBase}/interviews/tts`;
+      const endpoint = `${apiBase}/interviews/${inviteToken}/tts`;
 
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
