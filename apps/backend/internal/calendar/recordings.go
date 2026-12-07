@@ -3,11 +3,13 @@ package calendar
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -27,8 +29,8 @@ type Recording struct {
 	FileID string // the Drive file, for sharing it
 }
 
-// Recordings finds the Meet recordings of past sessions and, when enabled, shares them with the
-// people invited to each session.
+// Recordings finds the Meet recordings of past sessions and, when enabled, shares them: with anyone
+// who has the link, or with the people invited to each session when Google won't allow that.
 type Recordings struct {
 	meetAPIBase  string
 	driveAPIBase string
@@ -119,8 +121,49 @@ func (r *Recordings) FindRecording(ctx context.Context, host, meetingURL string,
 	return nil, nil
 }
 
-// SharingEnabled reports whether recordings are shared with invitees.
+// SharingEnabled reports whether recordings are shared.
 func (r *Recordings) SharingEnabled() bool { return r.shareClient != nil }
+
+// ShareRecordingByLink lets anyone with the link view the recording. The file stays out of search
+// (allowFileDiscovery false). Google Workspace refuses this when its admin has turned off sharing
+// outside the organization; the error says so and the caller can share with people instead.
+// host owns the recording file ("" = the default account).
+func (r *Recordings) ShareRecordingByLink(ctx context.Context, host, fileID string) error {
+	if r.shareClient == nil {
+		return errors.New("recording sharing is off")
+	}
+	if fileID == "" {
+		return errors.New("no Drive file to share")
+	}
+	apiURL := fmt.Sprintf("%s/files/%s/permissions?supportsAllDrives=true", r.driveAPIBase, url.PathEscape(fileID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL,
+		strings.NewReader(`{"role":"reader","type":"anyone","allowFileDiscovery":false}`))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := r.shareClient(ctx, host).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return googleAPIError(resp)
+}
+
+var driveFileIDPattern = regexp.MustCompile(`^https://drive\.google\.com/(?:file/d/([A-Za-z0-9_-]+)|open\?id=([A-Za-z0-9_-]+))`)
+
+// DriveFileID returns the file ID in a Google Drive file link such as
+// https://drive.google.com/file/d/<id>/view, or "" when the link isn't one.
+func DriveFileID(link string) string {
+	m := driveFileIDPattern.FindStringSubmatch(strings.TrimSpace(link))
+	if m == nil {
+		return ""
+	}
+	if m[1] != "" {
+		return m[1]
+	}
+	return m[2]
+}
 
 // ShareRecording gives each email view access to the recording, without Google's notification email
 // (FellowHire shows the recording on the session instead). It tries every email and reports the ones

@@ -29,7 +29,8 @@ type SessionRepository struct {
 	memAttendances map[string]*model.SessionAttendance // key: session_id + ":" + applicant_id
 	memMentorAtt   map[string]*model.MentorAttendance  // key: session_id + ":" + user_id
 	memSeries      map[uuid.UUID]*model.SessionSeries
-	appRepo        *ApplicantRepository                // for memory fallback joins
+	memSharedURL   map[uuid.UUID]string // session → recording link opened to anyone with it
+	appRepo        *ApplicantRepository // for memory fallback joins
 }
 
 func NewSessionRepository(pool *pgxpool.Pool, appRepo *ApplicantRepository) *SessionRepository {
@@ -39,6 +40,7 @@ func NewSessionRepository(pool *pgxpool.Pool, appRepo *ApplicantRepository) *Ses
 		memAttendances: make(map[string]*model.SessionAttendance),
 		memMentorAtt:   make(map[string]*model.MentorAttendance),
 		memSeries:      make(map[uuid.UUID]*model.SessionSeries),
+		memSharedURL:   make(map[uuid.UUID]string),
 		appRepo:        appRepo,
 	}
 }
@@ -1168,4 +1170,61 @@ func (r *SessionRepository) SetRecordingURL(ctx context.Context, id uuid.UUID, r
 		return false, fmt.Errorf("session_repo: set recording url: %w", err)
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// RecordingToShare is a Meet session's Google Drive recording that isn't open to anyone with the link yet.
+type RecordingToShare struct {
+	SessionID    uuid.UUID
+	Host         string // the Google account that owns the recording ("" = the default account)
+	RecordingURL string
+}
+
+// ListRecordingsToShareByLink returns the Drive recordings of Meet sessions whose current link hasn't
+// been opened to anyone with the link, oldest first.
+func (r *SessionRepository) ListRecordingsToShareByLink(ctx context.Context) ([]RecordingToShare, error) {
+	if r.pool == nil {
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+		var out []RecordingToShare
+		for _, s := range r.memSessions {
+			if strings.HasPrefix(s.RecordingURL, "https://drive.google.com/") &&
+				strings.HasPrefix(s.MeetingURL, "https://meet.google.com/") && r.memSharedURL[s.ID] != s.RecordingURL {
+				out = append(out, RecordingToShare{SessionID: s.ID, Host: s.GoogleCalendarHost, RecordingURL: s.RecordingURL})
+			}
+		}
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, google_calendar_host, recording_url FROM program_sessions
+		WHERE recording_url LIKE 'https://drive.google.com/%' AND meeting_url LIKE 'https://meet.google.com/%'
+			AND recording_shared_url <> recording_url
+		ORDER BY end_time`)
+	if err != nil {
+		return nil, fmt.Errorf("session_repo: list recordings to share: %w", err)
+	}
+	defer rows.Close()
+	var out []RecordingToShare
+	for rows.Next() {
+		var rec RecordingToShare
+		if err := rows.Scan(&rec.SessionID, &rec.Host, &rec.RecordingURL); err != nil {
+			return nil, fmt.Errorf("session_repo: scan recording to share: %w", err)
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+// MarkRecordingSharedByLink notes that recordingURL is now open to anyone with the link.
+func (r *SessionRepository) MarkRecordingSharedByLink(ctx context.Context, id uuid.UUID, recordingURL string) error {
+	if r.pool == nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.memSharedURL[id] = recordingURL
+		return nil
+	}
+	if _, err := r.pool.Exec(ctx,
+		`UPDATE program_sessions SET recording_shared_url = $2 WHERE id = $1`, id, recordingURL); err != nil {
+		return fmt.Errorf("session_repo: mark recording shared: %w", err)
+	}
+	return nil
 }

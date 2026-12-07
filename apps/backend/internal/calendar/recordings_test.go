@@ -160,3 +160,60 @@ func TestRecordingsActAsTheSessionsHost(t *testing.T) {
 		t.Fatalf("expected a lookup and a share, got %v", actedAs)
 	}
 }
+
+func TestShareRecordingByLink(t *testing.T) {
+	var got struct {
+		Role, Type         string
+		AllowFileDiscovery *bool
+	}
+	refuse := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/files/file123/permissions" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		if refuse {
+			http.Error(w, `{"error":{"errors":[{"reason":"publishOutNotPermitted"}]}}`, http.StatusForbidden)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.Write([]byte(`{"id":"anyoneWithLink"}`))
+	}))
+	defer srv.Close()
+
+	r := testRecordings(srv)
+	if err := r.ShareRecordingByLink(context.Background(), "", "file123"); err != nil {
+		t.Fatal(err)
+	}
+	if got.Role != "reader" || got.Type != "anyone" || got.AllowFileDiscovery == nil || *got.AllowFileDiscovery {
+		t.Fatalf("permission = %+v, want a reader for anyone with the link, not searchable", got)
+	}
+
+	refuse = true
+	if err := r.ShareRecordingByLink(context.Background(), "", "file123"); err == nil || !strings.Contains(err.Error(), "publishOutNotPermitted") {
+		t.Fatalf("err = %v, want Google's refusal", err)
+	}
+	if err := r.ShareRecordingByLink(context.Background(), "", ""); err == nil {
+		t.Fatal("want an error without a file")
+	}
+	off := testRecordings(srv)
+	off.shareClient = nil
+	if err := off.ShareRecordingByLink(context.Background(), "", "file123"); err == nil {
+		t.Fatal("want an error while sharing is off")
+	}
+}
+
+func TestDriveFileID(t *testing.T) {
+	for link, want := range map[string]string{
+		"https://drive.google.com/file/d/1AbC-d_9/view?usp=drive_web": "1AbC-d_9",
+		"https://drive.google.com/file/d/xyz/view":                    "xyz",
+		"https://drive.google.com/open?id=Q1w2":                       "Q1w2",
+		" https://drive.google.com/file/d/space/view ":                "space",
+		"https://youtu.be/abc":                                        "",
+		"https://evil.example/https://drive.google.com/file/d/x/view": "",
+		"": "",
+	} {
+		if got := DriveFileID(link); got != want {
+			t.Errorf("DriveFileID(%q) = %q, want %q", link, got, want)
+		}
+	}
+}

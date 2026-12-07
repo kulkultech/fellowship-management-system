@@ -547,6 +547,9 @@ func AutoMigrateAndSeed(ctx context.Context, pool *pgxpool.Pool, logger *slog.Lo
 	ALTER TABLE session_series ADD COLUMN IF NOT EXISTS google_calendar_host VARCHAR(255) NOT NULL DEFAULT '';
 	CREATE INDEX IF NOT EXISTS idx_program_sessions_series ON program_sessions(series_id, start_time);
 
+	-- The recording link last opened to anyone with the link; a recording_url that differs still needs it
+	ALTER TABLE program_sessions ADD COLUMN IF NOT EXISTS recording_shared_url TEXT NOT NULL DEFAULT '';
+
 	-- When a mentor marks a session as ended in the workspace (opens session feedback)
 	ALTER TABLE program_sessions ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ;
 	ALTER TABLE program_sessions ADD COLUMN IF NOT EXISTS ended_by UUID REFERENCES users(id) ON DELETE SET NULL;
