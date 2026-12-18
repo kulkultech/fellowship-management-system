@@ -18,6 +18,7 @@ import (
 
 	"github.com/kulkul/backend/internal/ai"
 	"github.com/kulkul/backend/internal/auth"
+	"github.com/kulkul/backend/internal/botcheck"
 	"github.com/kulkul/backend/internal/calendar"
 	"github.com/kulkul/backend/internal/coderunner"
 	"github.com/kulkul/backend/internal/config"
@@ -65,6 +66,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handl
 	sessionRepo := repository.NewSessionRepository(pool, applicantRepo)
 	credentialRepo := repository.NewCredentialRepository(pool)
 	healthHandler := handler.NewHealthHandler(pool, cfg.AppEnv)
+	turnstile := botcheck.New(cfg.TurnstileSiteKey, cfg.TurnstileSecretKey, logger)
 	authHandler := handler.NewAuthHandler(userRepo, orgRepo, authSvc, emailSvc, cfg.JWTTTL, cfg.CookieSecure, cfg.CookieDomain, cfg.SES.FrontendURL)
 	authHandler.SetInvitationRepo(invitationRepo)
 	authHandler.SetMentorRepo(mentorRepo)
@@ -163,7 +165,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handl
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   cfg.CORSAllowedOrigins,
 		AllowedMethods:   []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions},
-		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-CSRF-Token", middleware.RequestIDHeader},
+		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-CSRF-Token", middleware.RequestIDHeader, botcheck.TokenHeader},
 		ExposedHeaders:   []string{middleware.RequestIDHeader},
 		AllowCredentials: true,
 		MaxAge:           300,
@@ -239,8 +241,11 @@ func New(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handl
 			a.Use(middleware.LimitByClientIP(30, time.Minute))
 			// Routes that create accounts or send email get a tighter hourly limit per IP, shared between them,
 			// so a bot can't use sign-up or password reset to mail strangers
+			// They also need Cloudflare Turnstile's invisible bot check, when its keys are set
+			a.Get("/bot-check", turnstile.SiteKeyHandler)
 			a.Group(func(mail chi.Router) {
 				mail.Use(middleware.LimitByClientIP(10, time.Hour))
+				mail.Use(turnstile.Require)
 				mail.Post("/register-candidate", authHandler.RegisterCandidate)
 				mail.Post("/register-company", authHandler.RegisterCompany)
 				mail.Post("/resend-activation", authHandler.ResendActivation)

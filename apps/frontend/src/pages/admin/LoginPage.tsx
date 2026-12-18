@@ -6,6 +6,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { authService } from '@/services/authService';
 import { Mail, Lock, ArrowRight, AlertCircle, CheckCircle2, RefreshCw, Clock } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useBotCheck } from '@/hooks/useBotCheck';
+import { BotCheckWidget } from '@/components/BotCheckWidget';
 import { safeReturnTo } from '@/utils/shareLinks';
 
 export const LoginPage: React.FC = () => {
@@ -28,6 +30,7 @@ export const LoginPage: React.FC = () => {
       : null
   );
   const [isResending, setIsResending] = useState(false);
+  const botCheck = useBotCheck();
   const [resendSuccess, setResendSuccess] = useState(false);
 
   useEffect(() => {
@@ -97,13 +100,14 @@ export const LoginPage: React.FC = () => {
     if (!unverifiedEmail) return;
     setIsResending(true);
     try {
-      await authService.resendActivation(unverifiedEmail);
+      await authService.resendActivation(unverifiedEmail, botCheck.token);
       setResendSuccess(true);
       toast.success('Activation link sent! Check your inbox.');
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Failed to resend activation link');
     } finally {
       setIsResending(false);
+      botCheck.reset();
     }
   };
 
@@ -253,15 +257,18 @@ export const LoginPage: React.FC = () => {
                         <span>Activation link has been resent!</span>
                       </div>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={handleResendActivation}
-                        disabled={isResending}
-                        className="w-full btn btn-sm btn-outline"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${isResending ? 'animate-spin' : ''}`} />
-                        <span>{isResending ? 'Resending...' : 'Resend Activation Email'}</span>
-                      </button>
+                      <>
+                        <BotCheckWidget check={botCheck} />
+                        <button
+                          type="button"
+                          onClick={handleResendActivation}
+                          disabled={isResending || !botCheck.ready}
+                          className="w-full btn btn-sm btn-outline"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isResending ? 'animate-spin' : ''}`} />
+                          <span>{isResending ? 'Resending...' : 'Resend Activation Email'}</span>
+                        </button>
+                      </>
                     )}
                   </div>
                 )}

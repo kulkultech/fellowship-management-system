@@ -16,6 +16,8 @@ import { Footer } from '@/components/Footer';
 import { authService } from '@/services/authService';
 import { useAuthStore } from '@/hooks/useAuthStore';
 import toast from 'react-hot-toast';
+import { useBotCheck } from '@/hooks/useBotCheck';
+import { BotCheckWidget } from '@/components/BotCheckWidget';
 
 export const AccountActivationPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -33,6 +35,7 @@ export const AccountActivationPage: React.FC = () => {
   const [resendEmail, setResendEmail] = useState('');
   const [resendLoading, setResendLoading] = useState(false);
   const [resendSuccess, setResendSuccess] = useState(false);
+  const botCheck = useBotCheck();
 
   useEffect(() => {
     if (!tokenParam) {
@@ -90,13 +93,14 @@ export const AccountActivationPage: React.FC = () => {
 
     try {
       setResendLoading(true);
-      await authService.resendActivation(resendEmail.trim().toLowerCase());
+      await authService.resendActivation(resendEmail.trim().toLowerCase(), botCheck.token);
       setResendSuccess(true);
       toast.success('Activation email sent! Please check your inbox.');
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Failed to resend activation email.');
     } finally {
       setResendLoading(false);
+      botCheck.reset();
     }
   };
 
@@ -264,9 +268,11 @@ export const AccountActivationPage: React.FC = () => {
                     </div>
                   </div>
 
+                  <BotCheckWidget check={botCheck} />
+
                   <button
                     type="submit"
-                    disabled={resendLoading}
+                    disabled={resendLoading || !botCheck.ready}
                     className="w-full btn btn-md btn-primary"
                   >
                     {resendLoading ? 'Sending Link...' : 'Send New Activation Link'}
@@ -323,9 +329,11 @@ export const AccountActivationPage: React.FC = () => {
                     </div>
                   </div>
 
+                  <BotCheckWidget check={botCheck} />
+
                   <button
                     type="submit"
-                    disabled={resendLoading}
+                    disabled={resendLoading || !botCheck.ready}
                     className="w-full btn btn-md btn-primary"
                   >
                     {resendLoading ? 'Sending...' : 'Send Activation Email'}

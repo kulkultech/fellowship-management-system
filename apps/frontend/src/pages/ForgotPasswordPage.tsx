@@ -5,12 +5,15 @@ import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { authService } from '@/services/authService';
 import toast from 'react-hot-toast';
+import { useBotCheck } from '@/hooks/useBotCheck';
+import { BotCheckWidget } from '@/components/BotCheckWidget';
 
 export const ForgotPasswordPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState('');
+  const botCheck = useBotCheck();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,7 +25,7 @@ export const ForgotPasswordPage: React.FC = () => {
 
     try {
       setLoading(true);
-      await authService.forgotPassword(cleanEmail);
+      await authService.forgotPassword(cleanEmail, botCheck.token);
       setSubmittedEmail(cleanEmail);
       setSubmitted(true);
       toast.success('Password reset instructions sent!');
@@ -30,6 +33,7 @@ export const ForgotPasswordPage: React.FC = () => {
       toast.error(err?.response?.data?.error || 'Failed to send password reset email. Please try again.');
     } finally {
       setLoading(false);
+      botCheck.reset();
     }
   };
 
@@ -70,9 +74,11 @@ export const ForgotPasswordPage: React.FC = () => {
                     </div>
                   </div>
 
+                  <BotCheckWidget check={botCheck} />
+
                   <button
                     type="submit"
-                    disabled={loading || !email.trim()}
+                    disabled={loading || !email.trim() || !botCheck.ready}
                     className="w-full btn btn-md btn-primary group"
                   >
                     {loading ? (

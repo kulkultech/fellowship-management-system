@@ -79,8 +79,8 @@ type Config struct {
 	// It needs the meetings.space.settings scope added to the domain-wide delegation grant.
 	// It also turns on fetching finished recordings into FellowHire (meetings.space.readonly scope).
 	AutoRecord bool
-	// ShareRecordings lets anyone with the link view each recording in Google Drive, or gives the
-	// session's invitees view access when the Workspace forbids link sharing outside it.
+	// ShareRecordings gives each session's invitees view access to its recording in Google Drive, and
+	// removes the "anyone with the link" access FellowHire gave recordings before.
 	// It needs the drive scope in the domain-wide delegation grant.
 	ShareRecordings bool
 }

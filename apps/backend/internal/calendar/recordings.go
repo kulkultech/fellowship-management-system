@@ -29,8 +29,8 @@ type Recording struct {
 	FileID string // the Drive file, for sharing it
 }
 
-// Recordings finds the Meet recordings of past sessions and, when enabled, shares them: with anyone
-// who has the link, or with the people invited to each session when Google won't allow that.
+// Recordings finds the Meet recordings of past sessions and, when enabled, shares each one with the
+// people invited to its session, and only them.
 type Recordings struct {
 	meetAPIBase  string
 	driveAPIBase string
@@ -124,29 +124,29 @@ func (r *Recordings) FindRecording(ctx context.Context, host, meetingURL string,
 // SharingEnabled reports whether recordings are shared.
 func (r *Recordings) SharingEnabled() bool { return r.shareClient != nil }
 
-// ShareRecordingByLink lets anyone with the link view the recording. The file stays out of search
-// (allowFileDiscovery false). Google Workspace refuses this when its admin has turned off sharing
-// outside the organization; the error says so and the caller can share with people instead.
-// host owns the recording file ("" = the default account).
-func (r *Recordings) ShareRecordingByLink(ctx context.Context, host, fileID string) error {
+// UnshareRecordingLink removes "anyone with the link" access from the recording, so only the people
+// it is shared with can open it. A file without that access, or one that no longer exists, counts as
+// done. host owns the recording file ("" = the default account).
+func (r *Recordings) UnshareRecordingLink(ctx context.Context, host, fileID string) error {
 	if r.shareClient == nil {
 		return errors.New("recording sharing is off")
 	}
 	if fileID == "" {
-		return errors.New("no Drive file to share")
+		return errors.New("no Drive file to unshare")
 	}
-	apiURL := fmt.Sprintf("%s/files/%s/permissions?supportsAllDrives=true", r.driveAPIBase, url.PathEscape(fileID))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL,
-		strings.NewReader(`{"role":"reader","type":"anyone","allowFileDiscovery":false}`))
+	apiURL := fmt.Sprintf("%s/files/%s/permissions/anyoneWithLink?supportsAllDrives=true", r.driveAPIBase, url.PathEscape(fileID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, apiURL, nil)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
 	resp, err := r.shareClient(ctx, host).Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
 	return googleAPIError(resp)
 }
 

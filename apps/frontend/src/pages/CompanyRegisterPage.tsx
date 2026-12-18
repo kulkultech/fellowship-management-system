@@ -17,6 +17,8 @@ import {
 import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
 import { HoneypotField } from '../components/HoneypotField';
+import { BotCheckWidget } from '../components/BotCheckWidget';
+import { useBotCheck } from '@/hooks/useBotCheck';
 import { useAuth } from '../hooks/useAuth';
 import { useAuthStore } from '../hooks/useAuthStore';
 import { authService } from '../services/authService';
@@ -29,6 +31,7 @@ export const CompanyRegisterPage: React.FC = () => {
   const { setUser } = useAuthStore();
   const queryClient = useQueryClient();
 
+  const botCheck = useBotCheck();
   const [companyName, setCompanyName] = useState('');
   const [companySlug, setCompanySlug] = useState('');
   const [contactEmail, setContactEmail] = useState('');
@@ -110,13 +113,14 @@ export const CompanyRegisterPage: React.FC = () => {
     if (!adminEmail) return;
     try {
       setResending(true);
-      await authService.resendActivation(adminEmail);
+      await authService.resendActivation(adminEmail, botCheck.token);
       setResendSuccess(true);
       toast.success('New activation email sent! Please check your inbox.');
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Failed to resend activation email.');
     } finally {
       setResending(false);
+      botCheck.reset();
     }
   };
 
@@ -149,7 +153,7 @@ export const CompanyRegisterPage: React.FC = () => {
         admin_email: adminEmail.trim().toLowerCase(),
         admin_password: adminPassword,
         website,
-      });
+      }, botCheck.token);
 
       if (res?.requires_activation) {
         setIsActivationSent(true);
@@ -167,6 +171,7 @@ export const CompanyRegisterPage: React.FC = () => {
       setError(err?.response?.data?.error || 'Registration failed. Please check the inputs.');
     } finally {
       setLoading(false);
+      botCheck.reset();
     }
   };
 
@@ -224,11 +229,13 @@ export const CompanyRegisterPage: React.FC = () => {
               </div>
             )}
 
+            <BotCheckWidget check={botCheck} />
+
             <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={handleResendActivation}
-                disabled={resending}
+                disabled={resending || !botCheck.ready}
                 className="w-full sm:w-auto btn btn-md btn-outline"
               >
                 {resending ? 'Sending...' : 'Resend Activation Email'}
@@ -545,6 +552,8 @@ export const CompanyRegisterPage: React.FC = () => {
                 </div>
               </div>
 
+              <BotCheckWidget check={botCheck} />
+
               {/* Submit Button */}
               <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="text-xs text-slate-500 flex items-center gap-1.5">
@@ -558,7 +567,7 @@ export const CompanyRegisterPage: React.FC = () => {
 
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={loading || !botCheck.ready}
                   className="w-full sm:w-auto btn btn-md btn-primary"
                 >
                   {loading ? (

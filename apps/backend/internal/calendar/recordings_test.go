@@ -161,43 +161,38 @@ func TestRecordingsActAsTheSessionsHost(t *testing.T) {
 	}
 }
 
-func TestShareRecordingByLink(t *testing.T) {
-	var got struct {
-		Role, Type         string
-		AllowFileDiscovery *bool
-	}
-	refuse := false
+func TestUnshareRecordingLink(t *testing.T) {
+	status := http.StatusNoContent
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/files/file123/permissions" {
+		if r.Method != http.MethodDelete || r.URL.Path != "/files/file123/permissions/anyoneWithLink" {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
-		if refuse {
-			http.Error(w, `{"error":{"errors":[{"reason":"publishOutNotPermitted"}]}}`, http.StatusForbidden)
+		if status != http.StatusNoContent {
+			http.Error(w, `{"error":{"errors":[{"reason":"insufficientFilePermissions"}]}}`, status)
 			return
 		}
-		_ = json.NewDecoder(r.Body).Decode(&got)
-		w.Write([]byte(`{"id":"anyoneWithLink"}`))
+		w.WriteHeader(status)
 	}))
 	defer srv.Close()
 
 	r := testRecordings(srv)
-	if err := r.ShareRecordingByLink(context.Background(), "", "file123"); err != nil {
+	if err := r.UnshareRecordingLink(context.Background(), "", "file123"); err != nil {
 		t.Fatal(err)
 	}
-	if got.Role != "reader" || got.Type != "anyone" || got.AllowFileDiscovery == nil || *got.AllowFileDiscovery {
-		t.Fatalf("permission = %+v, want a reader for anyone with the link, not searchable", got)
+	status = http.StatusNotFound // no link access, or the file is gone: nothing left to do
+	if err := r.UnshareRecordingLink(context.Background(), "", "file123"); err != nil {
+		t.Fatalf("err = %v, want none for a file without link access", err)
 	}
-
-	refuse = true
-	if err := r.ShareRecordingByLink(context.Background(), "", "file123"); err == nil || !strings.Contains(err.Error(), "publishOutNotPermitted") {
+	status = http.StatusForbidden
+	if err := r.UnshareRecordingLink(context.Background(), "", "file123"); err == nil || !strings.Contains(err.Error(), "insufficientFilePermissions") {
 		t.Fatalf("err = %v, want Google's refusal", err)
 	}
-	if err := r.ShareRecordingByLink(context.Background(), "", ""); err == nil {
+	if err := r.UnshareRecordingLink(context.Background(), "", ""); err == nil {
 		t.Fatal("want an error without a file")
 	}
 	off := testRecordings(srv)
 	off.shareClient = nil
-	if err := off.ShareRecordingByLink(context.Background(), "", "file123"); err == nil {
+	if err := off.UnshareRecordingLink(context.Background(), "", "file123"); err == nil {
 		t.Fatal("want an error while sharing is off")
 	}
 }

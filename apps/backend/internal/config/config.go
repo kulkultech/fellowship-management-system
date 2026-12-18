@@ -26,6 +26,9 @@ type Config struct {
 	GoogleOAuth        OAuthConfig
 	GoogleCalendar     GoogleCalendarConfig
 	GitHubToken        string
+	// Cloudflare Turnstile keys for the bot check on sign-up and email forms; both empty turns it off
+	TurnstileSiteKey   string
+	TurnstileSecretKey string
 	RedisURL           string
 	// CodeRunnerURL is the Piston code runner (e.g. http://piston.code-runner.svc:2000); empty disables server-side runs
 	CodeRunnerURL      string
@@ -156,6 +159,8 @@ func Load() (*Config, error) {
 			ShareRecordings:    getBool("GOOGLE_MEET_SHARE_RECORDINGS", false),
 		},
 		GitHubToken: getString("GITHUB_TOKEN", ""),
+		TurnstileSiteKey:   getString("TURNSTILE_SITE_KEY", ""),
+		TurnstileSecretKey: getString("TURNSTILE_SECRET_KEY", ""),
 		RedisURL:    getString("REDIS_URL", ""),
 		CodeRunnerURL: getString("CODE_RUNNER_URL", ""),
 		Storage: StorageConfig{

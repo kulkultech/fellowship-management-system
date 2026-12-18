@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/kulkul/backend/internal/calendar"
+	"github.com/kulkul/backend/internal/model"
 	"github.com/kulkul/backend/internal/repository"
 )
 
@@ -26,22 +26,21 @@ type RecordingFinder interface {
 	// host is the Google account that owns the session's Meet room ("" = the default account)
 	FindRecording(ctx context.Context, host, meetingURL string, start, end time.Time) (*calendar.Recording, error)
 	SharingEnabled() bool
-	// ShareRecordingByLink lets anyone with the link view the recording
-	ShareRecordingByLink(ctx context.Context, host, fileID string) error
-	// ShareRecording gives each email view access; used when Google refuses link sharing
+	// ShareRecording gives each email view access
 	ShareRecording(ctx context.Context, host, fileID string, emails []string) error
+	// UnshareRecordingLink removes "anyone with the link" access
+	UnshareRecordingLink(ctx context.Context, host, fileID string) error
 }
 
 // RecordingSync adds Google Meet recordings to sessions once Meet has finished processing them, and
-// opens each one to anyone with the link.
+// shares each one with the people invited to its session, and only them.
 type RecordingSync struct {
 	sessions *repository.SessionRepository
 	finder   RecordingFinder
 	logger   *slog.Logger
-	// The first run also opens recordings saved earlier; later runs only handle new ones, so a
-	// recording Google won't share (a link typed in by hand, a file the host doesn't own) is tried
-	// once per start rather than every few minutes.
-	sharedEarlier bool
+	// The first run also closes recordings FellowHire opened to anyone with the link before; later runs
+	// only handle new ones, so a file Google won't change is tried once per start, not every few minutes.
+	closedEarlier bool
 }
 
 func NewRecordingSync(sessions *repository.SessionRepository, finder RecordingFinder, logger *slog.Logger) *RecordingSync {
@@ -70,9 +69,9 @@ func (s *RecordingSync) Start(ctx context.Context) {
 
 // RunOnce saves the recording of every recently ended Meet session that has one ready.
 func (s *RecordingSync) RunOnce(ctx context.Context, now time.Time) {
-	if !s.sharedEarlier && s.finder.SharingEnabled() {
-		s.sharedEarlier = true
-		s.shareSavedRecordingsByLink(ctx)
+	if !s.closedEarlier && s.finder.SharingEnabled() {
+		s.closedEarlier = true
+		s.closeRecordingLinks(ctx)
 	}
 
 	ids, err := s.sessions.ListSessionsAwaitingRecording(ctx, now.Add(-recordingLookback), now.Add(-recordingGrace))
@@ -106,60 +105,62 @@ func (s *RecordingSync) RunOnce(ctx context.Context, now time.Time) {
 		if !s.finder.SharingEnabled() {
 			continue
 		}
-		if s.shareByLink(ctx, id, sess.GoogleCalendarHost, rec.FileID, rec.URL) {
-			continue
-		}
-		// Google refused link sharing: give the invitees access, as before
-		attendees, err := s.sessions.GetSessionInvitedAttendees(ctx, sess.ProgramID, sess.TrackID, sess.TargetApplicantIDs, sess.MentorID)
-		if err != nil {
-			s.logger.Warn("recordings: list invitees", slog.String("session_id", id.String()), slog.Any("error", err))
-			continue
-		}
-		var emails []string
-		for _, a := range attendees {
-			if e := strings.TrimSpace(a.Email); e != "" {
-				emails = append(emails, e)
-			}
-		}
-		if err := s.finder.ShareRecording(ctx, sess.GoogleCalendarHost, rec.FileID, emails); err != nil {
+		if err := s.shareWithInvitees(ctx, sess, rec.FileID); err != nil {
 			s.logger.Warn("recordings: share with invitees", slog.String("session_id", id.String()), slog.Any("error", err))
 		}
 	}
 }
 
-// shareByLink opens a recording to anyone with the link and notes it on the session. It reports
-// whether that worked.
-func (s *RecordingSync) shareByLink(ctx context.Context, sessionID uuid.UUID, host, fileID, recordingURL string) bool {
-	if err := s.finder.ShareRecordingByLink(ctx, host, fileID); err != nil {
-		s.logger.Warn("recordings: could not share with anyone who has the link",
-			slog.String("session_id", sessionID.String()), slog.Any("error", err))
-		return false
+// shareWithInvitees gives the session's invitees view access to the recording file.
+func (s *RecordingSync) shareWithInvitees(ctx context.Context, sess *model.ProgramSession, fileID string) error {
+	attendees, err := s.sessions.GetSessionInvitedAttendees(ctx, sess.ProgramID, sess.TrackID, sess.TargetApplicantIDs, sess.MentorID)
+	if err != nil {
+		return err
 	}
-	if err := s.sessions.MarkRecordingSharedByLink(ctx, sessionID, recordingURL); err != nil {
-		s.logger.Warn("recordings: note link sharing", slog.String("session_id", sessionID.String()), slog.Any("error", err))
+	var emails []string
+	for _, a := range attendees {
+		if e := strings.TrimSpace(a.Email); e != "" {
+			emails = append(emails, e)
+		}
 	}
-	return true
+	return s.finder.ShareRecording(ctx, sess.GoogleCalendarHost, fileID, emails)
 }
 
-// shareSavedRecordingsByLink opens the Drive recordings saved before link sharing, or edited since, to
-// anyone with the link.
-func (s *RecordingSync) shareSavedRecordingsByLink(ctx context.Context) {
-	recs, err := s.sessions.ListRecordingsToShareByLink(ctx)
+// closeRecordingLinks removes "anyone with the link" access from the recordings FellowHire opened that
+// way before, and shares each session's recording with its invitees instead, since recordings opened by
+// link weren't shared with anyone in particular.
+func (s *RecordingSync) closeRecordingLinks(ctx context.Context) {
+	recs, err := s.sessions.ListRecordingsOpenByLink(ctx)
 	if err != nil {
-		s.logger.Warn("recordings: list recordings to share", slog.Any("error", err))
+		s.logger.Warn("recordings: list recordings open by link", slog.Any("error", err))
 		return
 	}
-	shared := 0
+	closed := 0
 	for _, rec := range recs {
-		fileID := calendar.DriveFileID(rec.RecordingURL)
-		if fileID == "" {
+		if fileID := calendar.DriveFileID(rec.SharedURL); fileID != "" {
+			if err := s.finder.UnshareRecordingLink(ctx, rec.Host, fileID); err != nil {
+				s.logger.Warn("recordings: could not turn off anyone with the link",
+					slog.String("session_id", rec.SessionID.String()), slog.Any("error", err))
+				continue // still open: try again on the next start
+			}
+		}
+		if err := s.sessions.SetRecordingSharedByLink(ctx, rec.SessionID, ""); err != nil {
+			s.logger.Warn("recordings: note link closed", slog.String("session_id", rec.SessionID.String()), slog.Any("error", err))
 			continue
 		}
-		if s.shareByLink(ctx, rec.SessionID, rec.Host, fileID, rec.RecordingURL) {
-			shared++
+		closed++
+		if fileID := calendar.DriveFileID(rec.RecordingURL); fileID != "" {
+			sess, err := s.sessions.GetSessionByID(ctx, rec.SessionID)
+			if err == nil {
+				err = s.shareWithInvitees(ctx, sess, fileID)
+			}
+			if err != nil {
+				s.logger.Warn("recordings: share with invitees", slog.String("session_id", rec.SessionID.String()), slog.Any("error", err))
+			}
 		}
 	}
 	if len(recs) > 0 {
-		s.logger.Info("recordings: opened saved recordings to anyone with the link", slog.Int("shared", shared), slog.Int("found", len(recs)))
+		s.logger.Info("recordings: turned off anyone with the link; shared with invitees instead",
+			slog.Int("closed", closed), slog.Int("found", len(recs)))
 	}
 }

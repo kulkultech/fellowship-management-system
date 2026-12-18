@@ -37,6 +37,8 @@ import { AddBadgeToWallet } from '@/components/credentials/AddBadgeToWallet';
 import { ScheduleCalendar } from '@/components/schedule/ScheduleCalendar';
 import { useCandidateSchedule } from '@/components/schedule/useCandidateSchedule';
 import { HoneypotField } from '@/components/HoneypotField';
+import { BotCheckWidget } from '@/components/BotCheckWidget';
+import { useBotCheck } from '@/hooks/useBotCheck';
 
 interface CandidateApplicationItem {
   applicant_id: string;
@@ -95,6 +97,7 @@ export const CandidateDashboardPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activationPendingEmail, setActivationPendingEmail] = useState<string | null>(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const botCheck = useBotCheck();
   const [isResending, setIsResending] = useState(false);
   const [resendSuccess, setResendSuccess] = useState(false);
 
@@ -206,7 +209,7 @@ export const CandidateDashboardPage: React.FC = () => {
         email: formEmail.trim().toLowerCase(),
         password: formPassword,
         website: formWebsite,
-      });
+      }, botCheck.token);
 
       if (res.requires_activation) {
         setActivationPendingEmail(res.email || formEmail.trim().toLowerCase());
@@ -219,6 +222,7 @@ export const CandidateDashboardPage: React.FC = () => {
       toast.error(err?.response?.data?.error || 'Failed to register account');
     } finally {
       setIsSubmitting(false);
+      botCheck.reset();
     }
   };
 
@@ -227,13 +231,14 @@ export const CandidateDashboardPage: React.FC = () => {
     if (!emailToResend) return;
     setIsResending(true);
     try {
-      await authService.resendActivation(emailToResend);
+      await authService.resendActivation(emailToResend, botCheck.token);
       setResendSuccess(true);
       toast.success('Activation link sent! Please check your inbox.');
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Failed to resend activation link');
     } finally {
       setIsResending(false);
+      botCheck.reset();
     }
   };
 
@@ -304,15 +309,18 @@ export const CandidateDashboardPage: React.FC = () => {
                     <span>Activation email resent successfully!</span>
                   </div>
                 ) : (
+                  <>
+                  <BotCheckWidget check={botCheck} />
                   <button
                     type="button"
                     onClick={() => handleResendActivation(activationPendingEmail)}
-                    disabled={isResending}
+                    disabled={isResending || !botCheck.ready}
                     className="w-full btn btn-md btn-outline"
                   >
                     <RefreshCw className={`w-4 h-4 ${isResending ? 'animate-spin' : ''}`} />
                     <span>{isResending ? 'Resending...' : 'Resend Activation Email'}</span>
                   </button>
+                  </>
                 )}
 
                 <div className="pt-2 border-t border-slate-100">
@@ -482,15 +490,18 @@ export const CandidateDashboardPage: React.FC = () => {
                                 <span>Activation email resent!</span>
                               </div>
                             ) : (
+                              <>
+                              <BotCheckWidget check={botCheck} />
                               <button
                                 type="button"
                                 onClick={() => handleResendActivation(unverifiedEmail)}
-                                disabled={isResending}
+                                disabled={isResending || !botCheck.ready}
                                 className="w-full btn btn-sm btn-outline"
                               >
                                 <RefreshCw className={`w-3.5 h-3.5 ${isResending ? 'animate-spin' : ''}`} />
                                 <span>{isResending ? 'Resending...' : 'Resend Activation Email'}</span>
                               </button>
+                              </>
                             )}
                           </div>
                         )}
@@ -604,9 +615,11 @@ export const CandidateDashboardPage: React.FC = () => {
                         </span>
                       </div>
 
+                      <BotCheckWidget check={botCheck} />
+
                       <button
                         type="submit"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || !botCheck.ready}
                         className="w-full btn btn-md btn-primary"
                       >
                         {isSubmitting ? (

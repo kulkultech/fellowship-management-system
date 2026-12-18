@@ -10,19 +10,22 @@ import type {
   AcceptInvitePayload,
 } from './types';
 
+// The Turnstile token for routes that create accounts or send email (see useBotCheck)
+const botCheck = (token?: string) => (token ? { headers: { 'X-Turnstile-Token': token } } : undefined);
+
 export const authService = {
   login: async (email: string, password: string): Promise<AuthResponse> => {
     const { data } = await apiClient.post<AuthResponse>('/auth/login', { email, password });
     return data;
   },
 
-  registerCandidate: async (payload: CandidateRegistrationPayload): Promise<RegistrationResponse> => {
-    const { data } = await apiClient.post<RegistrationResponse>('/auth/register-candidate', payload);
+  registerCandidate: async (payload: CandidateRegistrationPayload, botToken?: string): Promise<RegistrationResponse> => {
+    const { data } = await apiClient.post<RegistrationResponse>('/auth/register-candidate', payload, botCheck(botToken));
     return data;
   },
 
-  registerCompany: async (payload: CompanyRegistrationPayload): Promise<RegistrationResponse> => {
-    const { data } = await apiClient.post<RegistrationResponse>('/auth/register-company', payload);
+  registerCompany: async (payload: CompanyRegistrationPayload, botToken?: string): Promise<RegistrationResponse> => {
+    const { data } = await apiClient.post<RegistrationResponse>('/auth/register-company', payload, botCheck(botToken));
     return data;
   },
 
@@ -31,13 +34,13 @@ export const authService = {
     return data;
   },
 
-  resendActivation: async (email: string): Promise<{ message: string }> => {
-    const { data } = await apiClient.post<{ message: string }>('/auth/resend-activation', { email });
+  resendActivation: async (email: string, botToken?: string): Promise<{ message: string }> => {
+    const { data } = await apiClient.post<{ message: string }>('/auth/resend-activation', { email }, botCheck(botToken));
     return data;
   },
 
-  forgotPassword: async (email: string): Promise<{ message: string }> => {
-    const { data } = await apiClient.post<{ message: string }>('/auth/forgot-password', { email });
+  forgotPassword: async (email: string, botToken?: string): Promise<{ message: string }> => {
+    const { data } = await apiClient.post<{ message: string }>('/auth/forgot-password', { email }, botCheck(botToken));
     return data;
   },
 
