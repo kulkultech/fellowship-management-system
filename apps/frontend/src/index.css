@@ -471,3 +471,19 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* Certificate page: the certificate fills exactly one A4 landscape sheet when
+   printed or saved as PDF. The page size itself is set on the certificate page. */
+@media print {
+  .certificate-sheet {
+    width: 297mm;
+    height: 210mm;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

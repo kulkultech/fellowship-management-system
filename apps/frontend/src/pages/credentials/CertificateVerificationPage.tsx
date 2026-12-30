@@ -116,7 +116,7 @@ export const CertificateVerificationPage: React.FC = () => {
         <img
           src={s.signature_image}
           alt={`Signature of ${s.name}`}
-          className={`h-16 w-full max-w-[220px] object-contain -mb-1 ${align === 'right' ? 'mx-auto sm:mr-0 sm:ml-auto' : 'mx-auto'}`}
+          className={`h-16 print:h-12 w-full max-w-[220px] object-contain -mb-1 ${align === 'right' ? 'mx-auto sm:mr-0 sm:ml-auto' : 'mx-auto'}`}
         />
       )}
       <div className={isDefault ? 'italic font-serif text-base text-slate-800' : 'text-sm font-bold text-slate-900'}>
@@ -134,7 +134,11 @@ export const CertificateVerificationPage: React.FC = () => {
   });
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-between selection:bg-kulkul-orange/20 selection:text-kulkul-purple print:bg-white print:p-0">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-between selection:bg-kulkul-orange/20 selection:text-kulkul-purple print:block print:min-h-0 print:bg-white print:p-0">
+      {/* Print as one A4 landscape page with no browser margins, so the PDF looks
+          the same in every browser. Zero margins also leave no room for the
+          browser's own date, title and URL lines. Only applies while this page is open. */}
+      <style>{'@page { size: A4 landscape; margin: 0; }'}</style>
       {/* Top Navbar (Hidden in print) */}
       <div className="print:hidden">
         <Navbar />
@@ -212,7 +216,7 @@ export const CertificateVerificationPage: React.FC = () => {
         </div>
 
         {/* Printable Official Certificate Frame */}
-        <div className="stitch-card relative bg-white border-2 border-slate-200 rounded-3xl p-8 sm:p-14 lg:p-16 shadow-lg overflow-hidden print:shadow-none print:border-slate-300 print:rounded-none">
+        <div className="certificate-sheet stitch-card relative bg-white border-2 border-slate-200 rounded-3xl p-8 sm:p-14 lg:p-16 shadow-lg overflow-hidden print:px-16 print:py-8 print:shadow-none print:border-slate-300 print:rounded-none">
           {/* Inner Double Border Frame */}
           <div className="absolute inset-3 sm:inset-4 border border-kulkul-purple/15 rounded-2xl pointer-events-none" />
           <div className="absolute inset-5 sm:inset-6 border border-kulkul-purple/10 rounded-xl pointer-events-none" />
@@ -220,7 +224,7 @@ export const CertificateVerificationPage: React.FC = () => {
           {/* Certificate Inner Content */}
           <div className="relative text-center z-10 flex flex-col items-center">
             {/* Logo Emblem */}
-            <div className="flex items-center justify-center mb-4">
+            <div className="flex items-center justify-center mb-4 print:mb-2">
               <div className="w-14 h-14 rounded-2xl bg-kulkul-purple-light border border-kulkul-purple/20 flex items-center justify-center shadow-2xs">
                 <Award className="w-8 h-8 text-kulkul-purple" />
               </div>
@@ -229,11 +233,11 @@ export const CertificateVerificationPage: React.FC = () => {
             <div className="text-xs uppercase tracking-[0.25em] font-extrabold text-kulkul-purple mb-1">
               {data.organization_name || 'FellowHire Fellowship Board'}
             </div>
-            <div className="text-2xs uppercase tracking-widest text-slate-400 font-bold mb-6">
+            <div className="text-2xs uppercase tracking-widest text-slate-400 font-bold mb-6 print:mb-4">
               Official Credential of Completion
             </div>
 
-            <h1 className="heading-display text-slate-900 mb-6 font-extrabold tracking-tight">
+            <h1 className="heading-display text-slate-900 mb-6 print:mb-4 print:text-4xl font-extrabold tracking-tight">
               Certificate of Completion
             </h1>
 
@@ -242,16 +246,16 @@ export const CertificateVerificationPage: React.FC = () => {
             </p>
 
             {/* Recipient Name */}
-            <div className="text-2xl sm:text-4xl lg:text-5xl font-black text-kulkul-purple pb-3 mb-6 border-b-2 border-kulkul-purple/20 inline-block px-8 tracking-tight">
+            <div className="text-2xl sm:text-4xl lg:text-5xl font-black text-kulkul-purple pb-3 mb-6 print:mb-4 print:text-3xl border-b-2 border-kulkul-purple/20 inline-block px-8 tracking-tight">
               {data.recipient_name}
             </div>
 
-            <p className="text-body text-slate-600 max-w-2xl leading-relaxed mb-6 font-normal whitespace-pre-line">
+            <p className="text-body text-slate-600 max-w-2xl leading-relaxed mb-6 print:mb-4 font-normal whitespace-pre-line">
               {certText.description_text || CERTIFICATE_DEFAULT_DESCRIPTION_TEXT}
             </p>
 
             {/* Program Name & Track Box */}
-            <div className="bg-purple-50/70 border border-purple-100 rounded-2xl px-8 py-4 mb-8">
+            <div className="bg-purple-50/70 border border-purple-100 rounded-2xl px-8 py-4 mb-8 print:mb-4 print:py-3">
               <h3 className="heading-card text-kulkul-purple font-extrabold text-lg sm:text-xl">
                 {data.program_name}
               </h3>
@@ -265,7 +269,7 @@ export const CertificateVerificationPage: React.FC = () => {
             {/* Signatories Row (when there are several) */}
             {!inlineSignatory && (
               <div
-                className={`w-full grid grid-cols-1 sm:grid-cols-2 ${signatories.length === 3 ? 'lg:grid-cols-3' : signatories.length >= 4 ? 'lg:grid-cols-4' : ''} items-end gap-8 pt-8 mt-6 border-t border-slate-200`}
+                className={`w-full grid grid-cols-1 sm:grid-cols-2 ${signatories.length === 3 ? 'lg:grid-cols-3 print:grid-cols-3' : signatories.length >= 4 ? 'lg:grid-cols-4 print:grid-cols-4' : ''} items-end gap-8 pt-8 mt-6 print:pt-4 print:mt-0 border-t border-slate-200`}
               >
                 {signatories.map((sig, i) => (
                   <React.Fragment key={i}>{renderSignatory(sig, 'center')}</React.Fragment>
@@ -275,7 +279,7 @@ export const CertificateVerificationPage: React.FC = () => {
 
             {/* Date, Seal & Signatory Row */}
             <div
-              className={`w-full grid grid-cols-1 sm:grid-cols-3 items-end justify-between gap-6 pt-8 mt-6 ${inlineSignatory ? 'border-t border-slate-200' : ''}`}
+              className={`w-full grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 items-end justify-between gap-6 pt-8 mt-6 print:pt-4 print:mt-2 ${inlineSignatory ? 'border-t border-slate-200' : ''}`}
             >
               {/* Issue Date & ID */}
               <div className="text-center sm:text-left">
@@ -286,7 +290,7 @@ export const CertificateVerificationPage: React.FC = () => {
 
               {/* Official Seal */}
               <div className="flex flex-col items-center justify-center">
-                <div className="w-20 h-20 rounded-full border-4 border-double border-purple-300 bg-purple-50 flex flex-col items-center justify-center text-center p-2 shadow-sm">
+                <div className="w-20 h-20 print:w-16 print:h-16 rounded-full border-4 border-double border-purple-300 bg-purple-50 flex flex-col items-center justify-center text-center p-2 shadow-sm">
                   <ShieldCheck className="w-6 h-6 text-kulkul-purple mb-0.5" />
                   <span className="text-[8px] font-black tracking-wider text-kulkul-purple uppercase">
                     Official Seal
