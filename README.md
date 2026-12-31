@@ -142,7 +142,7 @@ Access the admin login page at: [http://localhost:5173/admin/login](http://local
 ## 🌐 Environment Variables
 
 ### Backend (`apps/backend/.env`)
-- `HTTP_PORT`: Port for the Go server (default: `8080`)
+- `HTTP_PORT`: Port for the Go server (default: `8080`). If you change it, set `API_PROXY_TARGET` in `apps/frontend/.env` to match (e.g. `http://localhost:8081`) so the dev server's `/api` proxy follows.
 - `DATABASE_URL`: PostgreSQL connection string (default: `postgres://fms_user:fms_dev_password@localhost:5432/fms_dev?sslmode=disable`)
 - `JWT_SECRET`: Secret key for signing JWT tokens
 - `CORS_ALLOWED_ORIGINS`: Allowed client URLs (default: `http://localhost:5173,http://localhost:3000`)
