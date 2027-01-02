@@ -565,6 +565,61 @@ type GenerateCertificateRequest struct {
 	IntroText       *string                       `json:"intro_text,omitempty"`
 	DescriptionText *string                       `json:"description_text,omitempty"`
 	Signatories     *[]model.CertificateSignatory `json:"signatories,omitempty"`
+	Logos           *[]string                     `json:"logos,omitempty"`        // replaces the logo list; empty clears it
+	PeriodStart     *string                       `json:"period_start,omitempty"` // YYYY-MM-DD; empty clears it
+	PeriodEnd       *string                       `json:"period_end,omitempty"`
+}
+
+// maxLogoImageBytes caps each logo data URL stored in certificate metadata.
+const maxLogoImageBytes = 256 * 1024
+
+// maxCertificateLogos caps how many logos fit in the certificate's top row.
+const maxCertificateLogos = 6
+
+// normalizeLogos trims and validates logo data URLs, dropping empty entries.
+func normalizeLogos(in []string) ([]string, error) {
+	out := make([]string, 0, len(in))
+	for _, img := range in {
+		img = strings.TrimSpace(img)
+		if img == "" {
+			continue
+		}
+		if err := validateImageDataURL(img, "logo", maxLogoImageBytes); err != nil {
+			return nil, err
+		}
+		out = append(out, img)
+	}
+	if len(out) > maxCertificateLogos {
+		return nil, fmt.Errorf("a certificate can have at most %d logos", maxCertificateLogos)
+	}
+	return out, nil
+}
+
+// normalizePeriod validates the optional course dates (YYYY-MM-DD). Nil means unchanged.
+func normalizePeriod(start, end *string) (string, string, error) {
+	parse := func(v *string, label string) (string, *time.Time, error) {
+		if v == nil || strings.TrimSpace(*v) == "" {
+			return "", nil, nil
+		}
+		d := strings.TrimSpace(*v)
+		t, err := time.Parse("2006-01-02", d)
+		if err != nil {
+			return "", nil, fmt.Errorf("%s date must be in YYYY-MM-DD format", label)
+		}
+		return d, &t, nil
+	}
+	s, st, err := parse(start, "course start")
+	if err != nil {
+		return "", "", err
+	}
+	e, et, err := parse(end, "course end")
+	if err != nil {
+		return "", "", err
+	}
+	if st != nil && et != nil && et.Before(*st) {
+		return "", "", errors.New("course end date must be on or after the start date")
+	}
+	return s, e, nil
 }
 
 // maxSignatureImageBytes caps each signature data URL stored in certificate metadata.
@@ -580,18 +635,23 @@ var allowedSignatureImagePrefixes = []string{
 }
 
 func validateSignatureImage(img string) error {
+	return validateImageDataURL(img, "signature", maxSignatureImageBytes)
+}
+
+// validateImageDataURL checks an optional PNG/JPEG/WebP data URL against a size cap.
+func validateImageDataURL(img, label string, maxBytes int) error {
 	if img == "" {
 		return nil
 	}
-	if len(img) > maxSignatureImageBytes {
-		return fmt.Errorf("signature image is too large (max %d KB)", maxSignatureImageBytes/1024)
+	if len(img) > maxBytes {
+		return fmt.Errorf("%s image is too large (max %d KB)", label, maxBytes/1024)
 	}
 	for _, prefix := range allowedSignatureImagePrefixes {
 		if strings.HasPrefix(img, prefix) {
 			return nil
 		}
 	}
-	return errors.New("signature image must be a PNG, JPEG, or WebP data URL")
+	return fmt.Errorf("%s image must be a PNG, JPEG, or WebP data URL", label)
 }
 
 // normalizeSignatories trims and validates signatories, dropping fully empty entries.
@@ -600,15 +660,16 @@ func normalizeSignatories(in []model.CertificateSignatory) ([]model.CertificateS
 	for _, s := range in {
 		s.Name = strings.TrimSpace(s.Name)
 		s.Role = strings.TrimSpace(s.Role)
+		s.Organization = strings.TrimSpace(s.Organization)
 		s.SignatureImage = strings.TrimSpace(s.SignatureImage)
-		if s.Name == "" && s.Role == "" && s.SignatureImage == "" {
+		if s.Name == "" && s.Role == "" && s.Organization == "" && s.SignatureImage == "" {
 			continue
 		}
 		if s.Name == "" {
 			return nil, errors.New("each signatory needs a name")
 		}
-		if len(s.Name) > 255 || len(s.Role) > 255 {
-			return nil, errors.New("signatory name and role must be at most 255 characters")
+		if len(s.Name) > 255 || len(s.Role) > 255 || len(s.Organization) > 255 {
+			return nil, errors.New("signatory name, role and organization must be at most 255 characters")
 		}
 		if err := validateSignatureImage(s.SignatureImage); err != nil {
 			return nil, err
@@ -642,7 +703,8 @@ func (h *CredentialHandler) GenerateOrUpdateCertificate(w http.ResponseWriter, r
 	}
 
 	var req GenerateCertificateRequest
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req)
+	// Room for 4 signatures (512 KB each) and 6 logos (256 KB each) plus text
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 6<<20)).Decode(&req)
 
 	if req.RecipientName != nil && len(strings.TrimSpace(*req.RecipientName)) > 255 {
 		httpx.Error(w, http.StatusBadRequest, "recipient name must be at most 255 characters")
@@ -672,6 +734,27 @@ func (h *CredentialHandler) GenerateOrUpdateCertificate(w http.ResponseWriter, r
 			return
 		}
 		metadata[model.CertMetaSignatories] = signatories
+	}
+	if req.Logos != nil {
+		logos, err := normalizeLogos(*req.Logos)
+		if err != nil {
+			httpx.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		metadata[model.CertMetaLogos] = logos
+	}
+	if req.PeriodStart != nil || req.PeriodEnd != nil {
+		start, end, err := normalizePeriod(req.PeriodStart, req.PeriodEnd)
+		if err != nil {
+			httpx.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if req.PeriodStart != nil {
+			metadata[model.CertMetaPeriodStart] = start
+		}
+		if req.PeriodEnd != nil {
+			metadata[model.CertMetaPeriodEnd] = end
+		}
 	}
 
 	// Recipient name shown on the certificate: explicit input > existing certificate > applicant name

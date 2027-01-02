@@ -1054,19 +1054,27 @@ export interface GenerateCertificatePayload {
   description_text?: string;
   /** Replaces the full signatory list; an empty list clears it */
   signatories?: CertificateSignatory[];
+  /** Replaces the logos shown top right (PNG/JPEG/WebP data URLs); an empty list clears them */
+  logos?: string[];
+  /** Course dates printed in the description (YYYY-MM-DD); empty clears them */
+  period_start?: string;
+  period_end?: string;
 }
 
 /** Person signing the certificate (e.g. Program Director), stored in certificate metadata */
 export interface CertificateSignatory {
   name: string;
   role: string;
+  /** Printed after the role, e.g. "Program Director | Kulkul" */
+  organization?: string;
   /** PNG/JPEG/WebP data URL */
   signature_image?: string;
 }
 
-export const CERTIFICATE_DEFAULT_INTRO_TEXT = 'This acknowledges and certifies that';
+export const CERTIFICATE_DEFAULT_INTRO_TEXT = 'This certificate is proudly presented to';
 export const CERTIFICATE_DEFAULT_DESCRIPTION_TEXT =
-  'has demonstrated software engineering rigor, successfully satisfied programmatic milestones, and fulfilled all graduation requirements for';
+  'In recognition of their hard work and dedication in successfully completing the';
+export const CERTIFICATE_MAX_LOGOS = 6;
 
 /** Custom certificate body text stored in metadata ('' when not customized) */
 export function getCertificateText(cert?: Pick<Certificate, 'metadata'> | null): {
@@ -1086,8 +1094,41 @@ export function getCertificateSignatories(cert?: Pick<Certificate, 'metadata'> |
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
   return list
     .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
-    .map((s) => ({ name: str(s.name), role: str(s.role), signature_image: str(s.signature_image) }))
+    .map((s) => ({
+      name: str(s.name),
+      role: str(s.role),
+      organization: str(s.organization),
+      signature_image: str(s.signature_image),
+    }))
     .filter((s) => s.name);
+}
+
+/** Logos and course dates stored in certificate metadata */
+export function getCertificateDesign(cert?: Pick<Certificate, 'metadata'> | null): {
+  logos: string[];
+  period_start: string;
+  period_end: string;
+} {
+  const meta = cert?.metadata || {};
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  const logos = Array.isArray(meta.logos) ? meta.logos.filter((l): l is string => typeof l === 'string' && !!l) : [];
+  return { logos, period_start: str(meta.period_start), period_end: str(meta.period_end) };
+}
+
+/** "12 Jun - 1 Sep 2023", or "" unless both dates (YYYY-MM-DD) are set */
+export function formatCertificatePeriod(start: string, end: string): string {
+  const parse = (v: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+  };
+  const s = parse(start);
+  const e = parse(end);
+  if (!s || !e) return '';
+  // Fixed month names: locale formats differ between browsers ("Sep" vs "Sept")
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const dayMonth = (d: Date) => `${d.getDate()} ${months[d.getMonth()]}`;
+  const full = (d: Date) => `${dayMonth(d)} ${d.getFullYear()}`;
+  return s.getFullYear() === e.getFullYear() ? `${dayMonth(s)} - ${full(e)}` : `${full(s)} - ${full(e)}`;
 }
 
 

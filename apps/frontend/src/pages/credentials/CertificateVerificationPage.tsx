@@ -16,6 +16,8 @@ import { credentialService } from '@/services/credentialService';
 import {
   CERTIFICATE_DEFAULT_DESCRIPTION_TEXT,
   CERTIFICATE_DEFAULT_INTRO_TEXT,
+  formatCertificatePeriod,
+  getCertificateDesign,
   getCertificateSignatories,
   getCertificateText,
   type CertificateSignatory,
@@ -100,38 +102,32 @@ export const CertificateVerificationPage: React.FC = () => {
   }
 
   const certText = getCertificateText(data.certificate);
-  const signatories = getCertificateSignatories(data.certificate);
-  // A single signatory sits in the bottom row; several get their own row above it
-  const inlineSignatory: CertificateSignatory | null =
-    signatories.length === 0
-      ? { name: 'Fellowship Governing Board', role: 'Authorized Signatory' }
-      : signatories.length === 1
-        ? signatories[0]
-        : null;
-  const isDefaultSignatory = signatories.length === 0;
+  const design = getCertificateDesign(data.certificate);
+  const period = formatCertificatePeriod(design.period_start, design.period_end);
+  const savedSignatories = getCertificateSignatories(data.certificate);
+  const signatories: CertificateSignatory[] =
+    savedSignatories.length > 0
+      ? savedSignatories
+      : [{ name: 'Fellowship Governing Board', role: 'Authorized Signatory', organization: data.organization_name }];
+  // Signature columns narrow as more people sign, so up to four fit on one row
+  const signatoryWidth = ['27cqw', '27cqw', '24cqw', '18cqw'][Math.min(signatories.length, 4) - 1];
 
-  const renderSignatory = (s: CertificateSignatory, align: 'center' | 'right', isDefault = false) => (
-    <div className={align === 'right' ? 'text-center sm:text-right' : 'text-center'}>
-      {s.signature_image && (
-        <img
-          src={s.signature_image}
-          alt={`Signature of ${s.name}`}
-          className={`h-16 print:h-12 w-full max-w-[220px] object-contain -mb-1 ${align === 'right' ? 'mx-auto sm:mr-0 sm:ml-auto' : 'mx-auto'}`}
-        />
-      )}
-      <div className={isDefault ? 'italic font-serif text-base text-slate-800' : 'text-sm font-bold text-slate-900'}>
-        {s.name}
-      </div>
-      <div className="h-0.5 bg-gradient-to-r from-transparent via-slate-300 to-transparent my-1" />
-      <div className="text-2xs uppercase tracking-wider text-slate-500 font-bold">{s.role || 'Signatory'}</div>
-    </div>
-  );
+  const programLabel = data.track_name ? `${data.program_name} – ${data.track_name}` : data.program_name;
+  const description = (certText.description_text || CERTIFICATE_DEFAULT_DESCRIPTION_TEXT).trim();
+  const recognition = `${description} ${programLabel}${period ? ` from ${period}` : ''}.`;
 
-  const formattedDate = new Date(data.issue_date).toLocaleDateString('en-US', {
-    month: 'long',
+  const formattedDate = new Date(data.issue_date).toLocaleDateString('en-GB', {
     day: 'numeric',
+    month: 'long',
     year: 'numeric',
   });
+  const verifyHost = (() => {
+    try {
+      return new URL(data.verification_url || window.location.href).host;
+    } catch {
+      return window.location.host;
+    }
+  })();
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-between selection:bg-kulkul-orange/20 selection:text-kulkul-purple print:block print:min-h-0 print:bg-white print:p-0">
@@ -215,97 +211,88 @@ export const CertificateVerificationPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Printable Official Certificate Frame */}
-        <div className="certificate-sheet stitch-card relative bg-white border-2 border-slate-200 rounded-3xl p-8 sm:p-14 lg:p-16 shadow-lg overflow-hidden print:px-16 print:py-8 print:shadow-none print:border-slate-300 print:rounded-none">
-          {/* Inner Double Border Frame */}
-          <div className="absolute inset-3 sm:inset-4 border border-kulkul-purple/15 rounded-2xl pointer-events-none" />
-          <div className="absolute inset-5 sm:inset-6 border border-kulkul-purple/10 rounded-xl pointer-events-none" />
+        {/* Printable certificate. Sizes use cqw (percent of the sheet's width) so the
+            layout is identical on screen and on the printed A4 page; max() keeps text
+            readable on phones, where the sheet grows taller instead. */}
+        <div className="certificate-sheet relative flex flex-col bg-white aspect-[297/210] [container-type:inline-size] rounded-2xl border border-slate-200 shadow-lg text-[#1B2157] print:border-0 print:rounded-none print:shadow-none">
+          {/* Soft background shapes */}
+          <div className="absolute inset-0 overflow-hidden rounded-[inherit] pointer-events-none" aria-hidden="true">
+            <svg className="w-full h-full" viewBox="0 0 1000 707" preserveAspectRatio="none">
+              <path d="M0 0 H215 C250 60 190 120 200 190 C210 265 150 300 60 290 C30 287 12 280 0 275 Z" fill="#EEF4FB" />
+              <path d="M1000 707 H590 C600 640 700 610 760 560 C810 515 800 420 880 390 C930 372 975 385 1000 400 Z" fill="#EEF4FB" />
+              <path d="M0 95 C80 120 125 190 110 280 C98 350 40 385 0 400" fill="none" stroke="#F6EBE2" strokeWidth="4" />
+              <path d="M1000 145 C930 160 900 230 925 300 C950 370 900 440 845 470" fill="none" stroke="#F6EBE2" strokeWidth="4" />
+            </svg>
+          </div>
 
-          {/* Certificate Inner Content */}
-          <div className="relative text-center z-10 flex flex-col items-center">
-            {/* Logo Emblem */}
-            <div className="flex items-center justify-center mb-4 print:mb-2">
-              <div className="w-14 h-14 rounded-2xl bg-kulkul-purple-light border border-kulkul-purple/20 flex items-center justify-center shadow-2xs">
-                <Award className="w-8 h-8 text-kulkul-purple" />
-              </div>
+          <div className="relative flex-1 flex flex-col items-center text-center px-[7cqw] pt-[4cqw] pb-[2.6cqw]">
+            {/* Partner logos */}
+            <div className="w-full flex items-center justify-end gap-[2cqw] min-h-[4cqw]">
+              {design.logos.map((logo, i) => (
+                <img key={i} src={logo} alt="" className="h-[max(24px,3.6cqw)] max-w-[12cqw] object-contain" />
+              ))}
             </div>
 
-            <div className="text-xs uppercase tracking-[0.25em] font-extrabold text-kulkul-purple mb-1">
-              {data.organization_name || 'FellowHire Fellowship Board'}
-            </div>
-            <div className="text-2xs uppercase tracking-widest text-slate-400 font-bold mb-6 print:mb-4">
-              Official Credential of Completion
+            <div className="mt-[2.4cqw] text-[max(18px,3.1cqw)] font-semibold tracking-tight leading-tight">
+              {data.program_name}
             </div>
 
-            <h1 className="heading-display text-slate-900 mb-6 print:mb-4 print:text-4xl font-extrabold tracking-tight">
+            <h1 className="mt-[3cqw] text-[max(26px,5.4cqw)] font-extrabold tracking-tight leading-none">
               Certificate of Completion
             </h1>
 
-            <p className="text-body text-slate-500 font-medium italic mb-4 max-w-xl">
+            <p className="mt-[3cqw] text-[max(13px,1.9cqw)] leading-snug">
               {certText.intro_text || CERTIFICATE_DEFAULT_INTRO_TEXT}
             </p>
 
-            {/* Recipient Name */}
-            <div className="text-2xl sm:text-4xl lg:text-5xl font-black text-kulkul-purple pb-3 mb-6 print:mb-4 print:text-3xl border-b-2 border-kulkul-purple/20 inline-block px-8 tracking-tight">
+            <div
+              className={`mt-[2.2cqw] font-serif font-semibold text-[#EF5B40] leading-tight ${
+                data.recipient_name.length > 40
+                  ? 'text-[max(22px,3.4cqw)]'
+                  : data.recipient_name.length > 28
+                    ? 'text-[max(24px,3.9cqw)]'
+                    : 'text-[max(26px,4.6cqw)]'
+              }`}
+            >
               {data.recipient_name}
             </div>
 
-            <p className="text-body text-slate-600 max-w-2xl leading-relaxed mb-6 print:mb-4 font-normal whitespace-pre-line">
-              {certText.description_text || CERTIFICATE_DEFAULT_DESCRIPTION_TEXT}
+            <p className="mt-[2.6cqw] max-w-[76cqw] text-[max(12px,1.6cqw)] font-bold leading-relaxed whitespace-pre-line">
+              {recognition}
             </p>
 
-            {/* Program Name & Track Box */}
-            <div className="bg-purple-50/70 border border-purple-100 rounded-2xl px-8 py-4 mb-8 print:mb-4 print:py-3">
-              <h3 className="heading-card text-kulkul-purple font-extrabold text-lg sm:text-xl">
-                {data.program_name}
-              </h3>
-              {data.track_name && (
-                <div className="text-xs font-bold uppercase tracking-wider text-kulkul-orange mt-1">
-                  Specialization: {data.track_name}
+            {/* Signatories */}
+            <div className="mt-auto pt-[3cqw] w-full flex flex-wrap items-start justify-center gap-x-[3.5cqw] gap-y-[3cqw]">
+              {signatories.map((sig, i) => (
+                <div key={i} className="max-w-full" style={{ width: `max(140px, ${signatoryWidth})` }}>
+                  <div className="relative h-[5cqw] min-h-[36px]">
+                    {sig.signature_image && (
+                      <img
+                        src={sig.signature_image}
+                        alt={`Signature of ${sig.name}`}
+                        className="absolute left-1/2 -translate-x-1/2 -bottom-[1.2cqw] h-[6.5cqw] min-h-[46px] max-w-full object-contain"
+                      />
+                    )}
+                  </div>
+                  <div className="h-[2px] bg-[#EF5B40]" />
+                  <div className="mt-[1cqw] text-[max(11px,1.3cqw)] font-bold leading-snug">{sig.name}</div>
+                  <div className="mt-[0.4cqw] text-[max(10px,1.2cqw)] font-semibold leading-snug">
+                    {sig.role || 'Signatory'}
+                    {sig.organization && (
+                      <>
+                        <span className="text-[#EF5B40] mx-[0.5cqw]">|</span>
+                        {sig.organization}
+                      </>
+                    )}
+                  </div>
                 </div>
-              )}
+              ))}
             </div>
 
-            {/* Signatories Row (when there are several) */}
-            {!inlineSignatory && (
-              <div
-                className={`w-full grid grid-cols-1 sm:grid-cols-2 ${signatories.length === 3 ? 'lg:grid-cols-3 print:grid-cols-3' : signatories.length >= 4 ? 'lg:grid-cols-4 print:grid-cols-4' : ''} items-end gap-8 pt-8 mt-6 print:pt-4 print:mt-0 border-t border-slate-200`}
-              >
-                {signatories.map((sig, i) => (
-                  <React.Fragment key={i}>{renderSignatory(sig, 'center')}</React.Fragment>
-                ))}
-              </div>
-            )}
-
-            {/* Date, Seal & Signatory Row */}
-            <div
-              className={`w-full grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 items-end justify-between gap-6 pt-8 mt-6 print:pt-4 print:mt-2 ${inlineSignatory ? 'border-t border-slate-200' : ''}`}
-            >
-              {/* Issue Date & ID */}
-              <div className="text-center sm:text-left">
-                <div className="text-sm font-bold text-slate-900">{formattedDate}</div>
-                <div className="text-2xs uppercase tracking-wider text-slate-500 font-bold mt-1">Date of Conferral</div>
-                <div className="text-3xs font-mono text-slate-400 mt-0.5">ID: {data.certificate_number}</div>
-              </div>
-
-              {/* Official Seal */}
-              <div className="flex flex-col items-center justify-center">
-                <div className="w-20 h-20 print:w-16 print:h-16 rounded-full border-4 border-double border-purple-300 bg-purple-50 flex flex-col items-center justify-center text-center p-2 shadow-sm">
-                  <ShieldCheck className="w-6 h-6 text-kulkul-purple mb-0.5" />
-                  <span className="text-[8px] font-black tracking-wider text-kulkul-purple uppercase">
-                    Official Seal
-                  </span>
-                  <span className="text-[7px] text-emerald-700 tracking-widest font-mono font-bold">
-                    VERIFIED
-                  </span>
-                </div>
-              </div>
-
-              {/* Signatory (single) or verification hash */}
-              <div className="text-center sm:text-right">
-                {inlineSignatory && renderSignatory(inlineSignatory, 'right', isDefaultSignatory)}
-                <div className="text-3xs font-mono text-slate-400 mt-0.5">Hash: {data.verification_code}</div>
-              </div>
+            {/* Verification line */}
+            <div className="mt-[2.4cqw] text-[max(9px,0.95cqw)] text-slate-400 font-medium">
+              Certificate ID {data.certificate_number} · Issued {formattedDate} · Verify at {verifyHost}/verify/certificate/
+              {data.certificate_number}
             </div>
           </div>
         </div>

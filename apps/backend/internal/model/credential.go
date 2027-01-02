@@ -51,12 +51,16 @@ const (
 	CertMetaSignatories     = "signatories"      // []CertificateSignatory
 	CertMetaIntroText       = "intro_text"       // line above the recipient name
 	CertMetaDescriptionText = "description_text" // paragraph below the recipient name
+	CertMetaLogos           = "logos"            // []string of image data URLs shown top right
+	CertMetaPeriodStart     = "period_start"     // course start date, YYYY-MM-DD
+	CertMetaPeriodEnd       = "period_end"       // course end date, YYYY-MM-DD
 )
 
 // CertificateSignatory is a person who signs the certificate (e.g. Program Director).
 type CertificateSignatory struct {
 	Name           string `json:"name"`
 	Role           string `json:"role"`
+	Organization   string `json:"organization,omitempty"`    // printed after the role, e.g. "CTO | Kulkul"
 	SignatureImage string `json:"signature_image,omitempty"` // data URL (image/png, image/jpeg, image/webp)
 }
 
@@ -87,15 +91,15 @@ type Certificate struct {
 
 // Open Badges v2.0 JSON-LD specification structures
 type OpenBadgeAssertion struct {
-	Context      string                 `json:"@context"`
-	ID           string                 `json:"id"`
-	Type         string                 `json:"type"` // "Assertion"
-	Recipient    OpenBadgeRecipient     `json:"recipient"`
-	Badge        string                 `json:"badge"` // URL to badge class
-	Verification OpenBadgeVerification  `json:"verification"`
-	IssuedOn     string                 `json:"issuedOn"` // ISO 8601
-	Evidence     string                 `json:"evidence,omitempty"`
-	Narrative    string                 `json:"narrative,omitempty"`
+	Context      string                `json:"@context"`
+	ID           string                `json:"id"`
+	Type         string                `json:"type"` // "Assertion"
+	Recipient    OpenBadgeRecipient    `json:"recipient"`
+	Badge        string                `json:"badge"` // URL to badge class
+	Verification OpenBadgeVerification `json:"verification"`
+	IssuedOn     string                `json:"issuedOn"` // ISO 8601
+	Evidence     string                `json:"evidence,omitempty"`
+	Narrative    string                `json:"narrative,omitempty"`
 }
 
 type OpenBadgeRecipient struct {
@@ -144,36 +148,36 @@ type OpenBadgeIssuer struct {
 }
 
 type PublicCertificateVerification struct {
-	Valid             bool        `json:"valid"`
-	CertificateNumber string      `json:"certificate_number"`
-	RecipientName     string      `json:"recipient_name"`
-	ProgramName       string      `json:"program_name"`
-	TrackName         string      `json:"track_name,omitempty"`
-	OrganizationName  string      `json:"organization_name"`
-	IssueDate         time.Time   `json:"issue_date"`
-	CompletionDate    time.Time   `json:"completion_date"`
-	Status            string      `json:"status"`
-	VerificationCode  string      `json:"verification_code"`
-	VerificationURL   string      `json:"verification_url"`
-	LinkedInURL       string      `json:"linkedin_url"`
-	Badges            []*Badge    `json:"badges"`
+	Valid             bool         `json:"valid"`
+	CertificateNumber string       `json:"certificate_number"`
+	RecipientName     string       `json:"recipient_name"`
+	ProgramName       string       `json:"program_name"`
+	TrackName         string       `json:"track_name,omitempty"`
+	OrganizationName  string       `json:"organization_name"`
+	IssueDate         time.Time    `json:"issue_date"`
+	CompletionDate    time.Time    `json:"completion_date"`
+	Status            string       `json:"status"`
+	VerificationCode  string       `json:"verification_code"`
+	VerificationURL   string       `json:"verification_url"`
+	LinkedInURL       string       `json:"linkedin_url"`
+	Badges            []*Badge     `json:"badges"`
 	Certificate       *Certificate `json:"certificate"`
 }
 
 type PublicBadgeVerification struct {
-	Valid          bool      `json:"valid"`
-	BadgeID        string    `json:"badge_id"`
-	BadgeType      string    `json:"badge_type"`
-	Name           string    `json:"name"`
-	Description    string    `json:"description"`
-	ImageURL       string    `json:"image_url"`
-	RecipientName  string    `json:"recipient_name"`
-	ProgramName    string    `json:"program_name"`
-	OrganizationName string  `json:"organization_name"`
-	IssuedAt       time.Time `json:"issued_at"`
-	AssertionURL   string    `json:"assertion_url"`
-	BadgeClassURL  string    `json:"badge_class_url"`
-	CredentialURL  string    `json:"credential_url,omitempty"` // Open Badges 3.0 signed credential
-	IssuerURL      string    `json:"issuer_url"`
-	Badge          *Badge    `json:"badge,omitempty"`
+	Valid            bool      `json:"valid"`
+	BadgeID          string    `json:"badge_id"`
+	BadgeType        string    `json:"badge_type"`
+	Name             string    `json:"name"`
+	Description      string    `json:"description"`
+	ImageURL         string    `json:"image_url"`
+	RecipientName    string    `json:"recipient_name"`
+	ProgramName      string    `json:"program_name"`
+	OrganizationName string    `json:"organization_name"`
+	IssuedAt         time.Time `json:"issued_at"`
+	AssertionURL     string    `json:"assertion_url"`
+	BadgeClassURL    string    `json:"badge_class_url"`
+	CredentialURL    string    `json:"credential_url,omitempty"` // Open Badges 3.0 signed credential
+	IssuerURL        string    `json:"issuer_url"`
+	Badge            *Badge    `json:"badge,omitempty"`
 }

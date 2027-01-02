@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { PenLine, Plus, Save, Sparkles, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ImagePlus, PenLine, Plus, Save, Sparkles, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { SignaturePad } from './SignaturePad';
 import {
   CERTIFICATE_DEFAULT_DESCRIPTION_TEXT,
   CERTIFICATE_DEFAULT_INTRO_TEXT,
+  CERTIFICATE_MAX_LOGOS,
+  formatCertificatePeriod,
+  getCertificateDesign,
   getCertificateSignatories,
   getCertificateText,
   type Certificate,
@@ -16,26 +19,65 @@ import {
 const LAST_DETAILS_KEY = 'fms:last-certificate-details';
 const MAX_SIGNATORIES = 4;
 
-type SignatoryDraft = { key: number; name: string; role: string; signatureImage: string };
+type SignatoryDraft = { key: number; name: string; role: string; organization: string; signatureImage: string };
 
 let nextDraftKey = 1;
 const toDraft = (s?: Partial<CertificateSignatory>): SignatoryDraft => ({
   key: nextDraftKey++,
   name: s?.name || '',
   role: s?.role || '',
+  organization: s?.organization || '',
   signatureImage: s?.signature_image || '',
 });
 
-type RememberedDetails = { signatories: CertificateSignatory[]; intro_text: string; description_text: string };
+type RememberedDetails = {
+  signatories: CertificateSignatory[];
+  intro_text: string;
+  description_text: string;
+  logos: string[];
+  period_start: string;
+  period_end: string;
+};
+
+const readDetails = (metadata: Record<string, unknown>): RememberedDetails => ({
+  signatories: getCertificateSignatories({ metadata }),
+  ...getCertificateText({ metadata }),
+  ...getCertificateDesign({ metadata }),
+});
 
 function loadLastDetails(): RememberedDetails {
   try {
     const raw = localStorage.getItem(LAST_DETAILS_KEY);
-    const metadata = raw ? JSON.parse(raw) : {};
-    return { signatories: getCertificateSignatories({ metadata }), ...getCertificateText({ metadata }) };
+    return readDetails(raw ? JSON.parse(raw) : {});
   } catch {
-    return { signatories: [], intro_text: '', description_text: '' };
+    return readDetails({});
   }
+}
+
+const MAX_LOGO_UPLOAD_BYTES = 5 * 1024 * 1024;
+// Logos are re-encoded no larger than this so the stored data URL stays small
+const LOGO_MAX_WIDTH = 480;
+const LOGO_MAX_HEIGHT = 160;
+
+function encodeLogo(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the image'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Could not read the image'));
+      img.onload = () => {
+        const scale = Math.min(1, LOGO_MAX_WIDTH / img.width, LOGO_MAX_HEIGHT / img.height);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 function saveLastDetails(value: RememberedDetails) {
@@ -72,16 +114,23 @@ export const CertificateDetailsForm: React.FC<CertificateDetailsFormProps> = ({
 
   const buildInitial = () => {
     // Customized certificates show their saved values; new or auto-generated ones start from the last-used details
-    const saved = { signatories: getCertificateSignatories(certificate), ...getCertificateText(certificate) };
-    const isCustomized = saved.signatories.length > 0 || !!saved.intro_text || !!saved.description_text;
+    const saved = readDetails(certificate?.metadata || {});
+    const isCustomized =
+      saved.signatories.length > 0 ||
+      !!saved.intro_text ||
+      !!saved.description_text ||
+      saved.logos.length > 0 ||
+      !!saved.period_start ||
+      !!saved.period_end;
     const source = isCustomized ? saved : loadLastDetails();
-    const signatories = source.signatories;
-    const text = source;
     return {
       recipientName: certificate?.recipient_name || defaultRecipientName,
-      introText: text.intro_text,
-      descriptionText: text.description_text,
-      signatories: signatories.length > 0 ? signatories.map(toDraft) : [toDraft()],
+      introText: source.intro_text,
+      descriptionText: source.description_text,
+      logos: source.logos,
+      periodStart: source.period_start,
+      periodEnd: source.period_end,
+      signatories: source.signatories.length > 0 ? source.signatories.map(toDraft) : [toDraft()],
     };
   };
 
@@ -102,8 +151,50 @@ export const CertificateDetailsForm: React.FC<CertificateDetailsFormProps> = ({
   const removeSignatory = (key: number) =>
     setForm((prev) => ({ ...prev, signatories: prev.signatories.filter((s) => s.key !== key) }));
 
+  const logoInputRef = React.useRef<HTMLInputElement>(null);
+
+  const addLogos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    const room = CERTIFICATE_MAX_LOGOS - form.logos.length;
+    if (files.length > room) toast.error(`A certificate fits at most ${CERTIFICATE_MAX_LOGOS} logos`);
+    const added: string[] = [];
+    for (const file of files.slice(0, Math.max(0, room))) {
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+        toast.error(`${file.name}: logos must be PNG, JPEG, or WebP images`);
+        continue;
+      }
+      if (file.size > MAX_LOGO_UPLOAD_BYTES) {
+        toast.error(`${file.name}: logo must be smaller than 5 MB`);
+        continue;
+      }
+      try {
+        added.push(await encodeLogo(file));
+      } catch {
+        toast.error(`${file.name}: could not read the image`);
+      }
+    }
+    if (added.length > 0) {
+      setForm((prev) => ({ ...prev, logos: [...prev.logos, ...added].slice(0, CERTIFICATE_MAX_LOGOS) }));
+    }
+  };
+
+  const removeLogo = (index: number) =>
+    setForm((prev) => ({ ...prev, logos: prev.logos.filter((_, i) => i !== index) }));
+
+  const moveLogo = (index: number, delta: number) =>
+    setForm((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.logos.length) return prev;
+      const logos = [...prev.logos];
+      [logos[index], logos[target]] = [logos[target], logos[index]];
+      return { ...prev, logos };
+    });
+
   const submit = (sendEmail: boolean) => {
-    const filled = form.signatories.filter((s) => s.name.trim() || s.role.trim() || s.signatureImage);
+    const filled = form.signatories.filter(
+      (s) => s.name.trim() || s.role.trim() || s.organization.trim() || s.signatureImage
+    );
     if (filled.some((s) => !s.name.trim())) {
       toast.error('Each signatory needs a name');
       return;
@@ -111,23 +202,30 @@ export const CertificateDetailsForm: React.FC<CertificateDetailsFormProps> = ({
     const signatories: CertificateSignatory[] = filled.map((s) => ({
       name: s.name.trim(),
       role: s.role.trim(),
+      organization: s.organization.trim(),
       signature_image: s.signatureImage,
     }));
-    const introText = form.introText.trim();
-    const descriptionText = form.descriptionText.trim();
-    saveLastDetails({ signatories, intro_text: introText, description_text: descriptionText });
-    onSubmit({
-      send_email: sendEmail,
-      recipient_name: form.recipientName.trim(),
-      intro_text: introText,
-      description_text: descriptionText,
+    if (form.periodStart && form.periodEnd && form.periodEnd < form.periodStart) {
+      toast.error('Course end date must be on or after the start date');
+      return;
+    }
+    const details: RememberedDetails = {
       signatories,
-    });
+      intro_text: form.introText.trim(),
+      description_text: form.descriptionText.trim(),
+      logos: form.logos,
+      period_start: form.periodStart,
+      period_end: form.periodEnd,
+    };
+    saveLastDetails(details);
+    onSubmit({ send_email: sendEmail, recipient_name: form.recipientName.trim(), ...details });
   };
 
   if (!expanded) {
     const current = getCertificateSignatories(certificate);
     const text = getCertificateText(certificate);
+    const design = getCertificateDesign(certificate);
+    const period = formatCertificatePeriod(design.period_start, design.period_end);
     return (
       <div className="panel space-y-4 text-xs">
         <div className="flex items-center justify-between gap-3">
@@ -166,6 +264,26 @@ export const CertificateDetailsForm: React.FC<CertificateDetailsFormProps> = ({
               <span className="italic text-slate-400">Default wording</span>
             )}
           </div>
+          <div>
+            <span className={fieldLabelClass}>Course Dates</span>
+            {period ? (
+              <span className="font-bold text-slate-900">{period}</span>
+            ) : (
+              <span className="italic text-slate-400">Not shown</span>
+            )}
+          </div>
+          <div>
+            <span className={fieldLabelClass}>Logos</span>
+            {design.logos.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                {design.logos.map((logo, i) => (
+                  <img key={i} src={logo} alt={`Logo ${i + 1}`} className="h-7 max-w-[96px] object-contain" />
+                ))}
+              </div>
+            ) : (
+              <span className="italic text-slate-400">None</span>
+            )}
+          </div>
         </div>
 
         <div className="pt-3 border-t border-slate-200 space-y-3">
@@ -189,7 +307,9 @@ export const CertificateDetailsForm: React.FC<CertificateDetailsFormProps> = ({
                   )}
                   <div className="min-w-0">
                     <div className="font-bold text-slate-900 truncate">{s.name}</div>
-                    <div className="text-slate-400 font-medium truncate">{s.role || 'Signatory'}</div>
+                    <div className="text-slate-400 font-medium truncate">
+                      {[s.role || 'Signatory', s.organization].filter(Boolean).join(' | ')}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -255,6 +375,102 @@ export const CertificateDetailsForm: React.FC<CertificateDetailsFormProps> = ({
             Shown before the program name. Leave empty to use the default wording.
           </p>
         </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className={formLabelClass}>Course Start Date</label>
+            <input
+              type="date"
+              value={form.periodStart}
+              onChange={(e) => setForm((prev) => ({ ...prev, periodStart: e.target.value }))}
+              disabled={isPending}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className={formLabelClass}>Course End Date</label>
+            <input
+              type="date"
+              value={form.periodEnd}
+              onChange={(e) => setForm((prev) => ({ ...prev, periodEnd: e.target.value }))}
+              disabled={isPending}
+              className={inputClass}
+            />
+          </div>
+        </div>
+        <p className="meta-text -mt-2">
+          {formatCertificatePeriod(form.periodStart, form.periodEnd)
+            ? `Printed after the program name: "from ${formatCertificatePeriod(form.periodStart, form.periodEnd)}".`
+            : 'Fill both dates to print the course period after the program name.'}
+        </p>
+      </div>
+
+      <div className="pt-4 border-t border-slate-200 space-y-3">
+        <div className="flex items-center justify-between">
+          <span className={sectionHeadingClass}>
+            Logos ({form.logos.length}/{CERTIFICATE_MAX_LOGOS})
+          </span>
+          <button
+            type="button"
+            onClick={() => logoInputRef.current?.click()}
+            disabled={isPending || form.logos.length >= CERTIFICATE_MAX_LOGOS}
+            className="btn btn-sm btn-outline"
+          >
+            <ImagePlus className="w-3.5 h-3.5" />
+            <span>Add Logo</span>
+          </button>
+          <input
+            ref={logoInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            className="hidden"
+            onChange={addLogos}
+          />
+        </div>
+        {form.logos.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            No logos. Partner and sponsor logos appear in the certificate's top right corner, in this order.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-3">
+            {form.logos.map((logo, i) => (
+              <div key={i} className="panel-muted flex flex-col items-center gap-2 !p-2">
+                <img src={logo} alt={`Logo ${i + 1}`} className="h-10 w-28 object-contain" />
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => moveLogo(i, -1)}
+                    disabled={isPending || i === 0}
+                    className="btn btn-sm btn-outline !px-2"
+                    aria-label={`Move logo ${i + 1} left`}
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveLogo(i, 1)}
+                    disabled={isPending || i === form.logos.length - 1}
+                    className="btn btn-sm btn-outline !px-2"
+                    aria-label={`Move logo ${i + 1} right`}
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeLogo(i)}
+                    disabled={isPending}
+                    className="btn btn-sm btn-danger-ghost !px-2"
+                    aria-label={`Remove logo ${i + 1}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="meta-text">PNG with a transparent background works best.</p>
       </div>
 
       <div className="pt-4 border-t border-slate-200 space-y-3">
@@ -296,7 +512,7 @@ export const CertificateDetailsForm: React.FC<CertificateDetailsFormProps> = ({
                 <span>Remove</span>
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className={formLabelClass}>Name</label>
                 <input
@@ -316,6 +532,18 @@ export const CertificateDetailsForm: React.FC<CertificateDetailsFormProps> = ({
                   value={s.role}
                   onChange={(e) => updateSignatory(s.key, { role: e.target.value })}
                   placeholder="e.g. Program Director"
+                  maxLength={255}
+                  disabled={isPending}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={formLabelClass}>Organization</label>
+                <input
+                  type="text"
+                  value={s.organization}
+                  onChange={(e) => updateSignatory(s.key, { organization: e.target.value })}
+                  placeholder="e.g. Kulkul"
                   maxLength={255}
                   disabled={isPending}
                   className={inputClass}

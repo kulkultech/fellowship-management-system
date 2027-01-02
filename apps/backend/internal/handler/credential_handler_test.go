@@ -360,10 +360,13 @@ func TestGenerateCertificateWithSignatories(t *testing.T) {
 		"description_text": "has completed the Compiler Engineering track of",
 		"signatories": [
 			{"name": " Ada Lovelace ", "role": "Program Director", "signature_image": %q},
-			{"name": "Alan Turing", "role": "CEO"},
+			{"name": "Alan Turing", "role": "CEO", "organization": " Kulkul "},
 			{"name": "", "role": "", "signature_image": ""}
-		]
-	}`, sig)))
+		],
+		"logos": [%q, " "],
+		"period_start": "2026-10-05",
+		"period_end": " 2027-01-12 "
+	}`, sig, sig)))
 	if cert.RecipientName != "Rear Admiral Grace Hopper" {
 		t.Errorf("expected custom recipient name, got: %s", cert.RecipientName)
 	}
@@ -377,22 +380,34 @@ func TestGenerateCertificateWithSignatories(t *testing.T) {
 	if signatories[0].Name != "Ada Lovelace" || signatories[0].Role != "Program Director" || signatories[0].SignatureImage != sig {
 		t.Errorf("unexpected first signatory: %+v", signatories[0])
 	}
-	if signatories[1].Name != "Alan Turing" || signatories[1].Role != "CEO" {
+	if signatories[1].Name != "Alan Turing" || signatories[1].Role != "CEO" || signatories[1].Organization != "Kulkul" {
 		t.Errorf("unexpected second signatory: %+v", signatories[1])
+	}
+
+	if logos, _ := cert.Metadata[model.CertMetaLogos].([]interface{}); len(logos) != 1 || logos[0] != sig {
+		t.Errorf("expected one logo (blank entry dropped), got %v", cert.Metadata[model.CertMetaLogos])
+	}
+	if cert.Metadata[model.CertMetaPeriodStart] != "2026-10-05" || cert.Metadata[model.CertMetaPeriodEnd] != "2027-01-12" {
+		t.Errorf("unexpected course dates: %v - %v", cert.Metadata[model.CertMetaPeriodStart], cert.Metadata[model.CertMetaPeriodEnd])
 	}
 
 	// Regenerating without the fields keeps the earlier customizations
 	cert, signatories = decode(post(`{"send_email": false}`))
-	if cert.RecipientName != "Rear Admiral Grace Hopper" || len(signatories) != 2 || cert.Metadata[model.CertMetaDescriptionText] == nil {
+	if cert.RecipientName != "Rear Admiral Grace Hopper" || len(signatories) != 2 || cert.Metadata[model.CertMetaDescriptionText] == nil ||
+		cert.Metadata[model.CertMetaLogos] == nil || cert.Metadata[model.CertMetaPeriodEnd] != "2027-01-12" {
 		t.Errorf("expected customizations preserved, got name=%s signatories=%v", cert.RecipientName, signatories)
 	}
 
 	// Invalid input is rejected
 	for name, body := range map[string]string{
-		"non-image signature": `{"signatories": [{"name": "X", "signature_image": "data:text/html;base64,PHNjcmlwdD4="}]}`,
-		"missing name":        `{"signatories": [{"role": "CEO"}]}`,
+		"non-image signature":  `{"signatories": [{"name": "X", "signature_image": "data:text/html;base64,PHNjcmlwdD4="}]}`,
+		"missing name":         `{"signatories": [{"role": "CEO"}]}`,
 		"description too long": fmt.Sprintf(`{"description_text": %q}`, strings.Repeat("x", 1001)),
-		"too many":            `{"signatories": [{"name":"a"},{"name":"b"},{"name":"c"},{"name":"d"},{"name":"e"}]}`,
+		"too many":             `{"signatories": [{"name":"a"},{"name":"b"},{"name":"c"},{"name":"d"},{"name":"e"}]}`,
+		"non-image logo":       `{"logos": ["https://example.com/logo.png"]}`,
+		"too many logos":       fmt.Sprintf(`{"logos": [%q,%q,%q,%q,%q,%q,%q]}`, sig, sig, sig, sig, sig, sig, sig),
+		"bad date":             `{"period_start": "12/10/2026"}`,
+		"end before start":     `{"period_start": "2027-01-12", "period_end": "2026-10-05"}`,
 	} {
 		if w := post(body); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: expected 400, got %d", name, w.Code)
